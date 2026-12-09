@@ -13,6 +13,11 @@
 }
 
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
   /* Ocultar elementos desnecessários da UI na impressão */
   aside,
   header,
@@ -29,6 +34,23 @@
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    font-size: 9.5px !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
   }
 
   /* Modais ocupam fluxo normal de página sem fundo escuro ou cortes */

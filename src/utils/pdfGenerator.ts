@@ -5,6 +5,8 @@ import {
   LMCResumoPeriodo,
   FechamentoCaixa,
   RateioTurno,
+  Escala,
+  Funcionario,
 } from '../types';
 import { formatarMoeda } from './calculations';
 
@@ -1759,4 +1761,144 @@ export const exportarRelatorioCombustivel5ColunasPDF = ({
   doc.save(arquivoFinal);
 };
 
+// ==========================================
+// 8. EXPORTAÇÃO: ESCALA MENSAL DO PLANNER (A4 PAISAGEM LEGÍVEL)
+// ==========================================
+export const exportarEscalaPlannerPDF = (params: {
+  funcionarios: Funcionario[];
+  escalas: Escala[];
+  anoMes: string; // YYYY-MM
+  mesLabel: string;
+  dadosPosto?: DadosPostoEmissao;
+}): void => {
+  const { funcionarios, escalas, anoMes, mesLabel, dadosPosto = DADOS_POSTO_PADRAO } = params;
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const [anoStr, mesStr] = anoMes.split('-');
+  const ano = parseInt(anoStr, 10) || new Date().getFullYear();
+  const mes = parseInt(mesStr, 10) || new Date().getMonth() + 1;
+  const diasNoMes = new Date(ano, mes, 0).getDate();
+
+  adicionarCabecalhoDocumento(
+    doc,
+    `ESCALA OPERACIONAL DE PISTA — ${mesLabel.toUpperCase()}`,
+    `Quadro Mensal por Colaborador, Turma e Ala (Gasolina / Diesel) | Total de colaboradores: ${funcionarios.length}`,
+    dadosPosto
+  );
+
+  // Indexa escalas do mês por funcionarioId + data e fallback por nome + data
+  const escalaMap = new Map<string, Escala>();
+  escalas
+    .filter((e) => e.data?.startsWith(anoMes))
+    .forEach((e) => {
+      if (e.funcionarioId) {
+        escalaMap.set(`${e.funcionarioId}_${e.data}`, e);
+      }
+      if (e.funcionarioNome) {
+        escalaMap.set(`nome:${e.funcionarioNome.trim().toLowerCase()}_${e.data}`, e);
+      }
+    });
+
+  const abreviarCelulaEscala = (esc?: Escala): string => {
+    if (!esc) return '—';
+    if (esc.status === 'FOLGA') return 'FOL';
+    if (esc.status === 'FERIAS') return 'FER';
+    if (esc.status === 'AFASTADO') return 'AT';
+    if (esc.status === 'AUSENTE') return 'FA';
+    const ini = (esc.horarioInicio || '').slice(0, 2);
+    const fim = (esc.horarioFim || '').slice(0, 2);
+    if (ini && fim && esc.horarioInicio !== '00:00') {
+      return `${ini}-${fim}`;
+    }
+    return (esc.turno || 'T').slice(0, 5);
+  };
+
+  const diasCols = Array.from({ length: diasNoMes }, (_, idx) => String(idx + 1).padStart(2, '0'));
+  const head = [['Colaborador', 'Ala / Turma', ...diasCols]];
+
+  const body = funcionarios.map((f) => {
+    const ala = f.ala === 'GASOLINA' ? 'GAS' : f.ala === 'DIESEL' ? 'DIE' : '—';
+    const turma = f.turma === 'IMPAR' ? 'IMP' : f.turma === 'PAR' ? 'PAR' : '—';
+    const nomeCurto = f.nome.length > 22 ? `${f.nome.slice(0, 21)}.` : f.nome;
+
+    const celulasDias = diasCols.map((dStr) => {
+      const dataIso = `${anoMes}-${dStr}`;
+      const esc =
+        escalaMap.get(`${f.id}_${dataIso}`) ||
+        escalaMap.get(`nome:${f.nome.trim().toLowerCase()}_${dataIso}`);
+      return abreviarCelulaEscala(esc);
+    });
+
+    return [nomeCurto, `${ala}/${turma}`, ...celulasDias];
+  });
+
+  const colStyles: Record<number, any> = {
+    0: { cellWidth: 34, fontStyle: 'bold', halign: 'left' },
+    1: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
+  };
+  for (let i = 0; i < diasNoMes; i++) {
+    colStyles[i + 2] = { cellWidth: 7.2, halign: 'center' };
+  }
+
+  autoTable(doc, {
+    startY: 48,
+    margin: { left: 8, right: 8 },
+    theme: 'grid',
+    head,
+    body,
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontSize: 6,
+      fontStyle: 'bold',
+      halign: 'center',
+      cellPadding: 1.2,
+    },
+    styles: {
+      fontSize: 5.5,
+      cellPadding: 1,
+      textColor: [30, 41, 59],
+      overflow: 'linebreak',
+    },
+    columnStyles: colStyles,
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index >= 2) {
+        const val = String(data.cell.raw || '');
+        if (val === 'FOL') {
+          data.cell.styles.fillColor = [236, 253, 245];
+          data.cell.styles.textColor = [6, 95, 70];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (val === '18-06' || val === '22-06') {
+          data.cell.styles.fillColor = [226, 232, 240];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (val === '10-22') {
+          data.cell.styles.fillColor = [237, 233, 254];
+          data.cell.styles.textColor = [76, 29, 149];
+        }
+      }
+    },
+  });
+
+  const finalY = ((doc as any).lastAutoTable?.finalY || 140) + 6;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Legenda: 06-18 / 10-22 / 18-06 = Horário de Trabalho | FOL = Folga | FER = Férias | AT = Atestado | GAS = Ala Gasolina | DIE = Ala Diesel | IMP/PAR = Turma Ímpar/Par',
+    8,
+    Math.min(finalY, 192)
+  );
+
+  const totalPaginas = (doc as any).internal.getNumberOfPages();
+  for (let i = 1; i <= totalPaginas; i++) {
+    doc.setPage(i);
+    adicionarRodapeDocumento(doc, i, totalPaginas);
+  }
+
+  doc.save(`Escala_${anoMes}_${mesLabel.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+};
 

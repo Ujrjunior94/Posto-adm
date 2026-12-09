@@ -13,6 +13,12 @@ export interface UserProfile {
 
 export type FuncionarioStatus = 'ATIVO' | 'INATIVO' | 'FERIAS' | 'AFASTADO';
 
+export type AlaTrabalho = 'GASOLINA' | 'DIESEL';
+
+export type TurmaEscala = 'IMPAR' | 'PAR';
+
+export type ModalidadeEscala = '5x2' | '12x36' | '6x1';
+
 export interface Funcionario {
   id: string;
   postoId: string;
@@ -20,9 +26,13 @@ export interface Funcionario {
   cpf: string;
   matricula: string;
   telefone: string;
+  email?: string;
   cargo: string;
   funcao: string;
   setor?: string;
+  ala?: AlaTrabalho;
+  turma?: TurmaEscala;
+  modalidadeEscala?: ModalidadeEscala;
   status: FuncionarioStatus;
   dataAdmissao: string;
   turnoPreferencial: string;
@@ -180,6 +190,9 @@ export interface Escala {
   intervalo?: string | null; // HH:MM — HH:MM ou null
   setor?: string; // Caixa, Pista, Conveniência, Troca de Óleo, Gerência, etc.
   funcao?: string; // Frentista, Operador de Caixa, etc.
+  ala?: AlaTrabalho; // GASOLINA | DIESEL
+  turma?: TurmaEscala; // IMPAR | PAR
+  modalidade?: ModalidadeEscala; // 5x2 | 12x36 | 6x1
   status: EscalaStatus;
   statusConferencia?: StatusConferenciaEscala;
   motivoConferencia?: string;

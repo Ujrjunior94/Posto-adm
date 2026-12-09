@@ -67,16 +67,10 @@ export default async function handler(req: any, res: any) {
         'google/gemini-2.0-flash-lite-preview-02-05:free';
 
     if (!openRouterKey && !deepSeekDirectKey) {
-      // Fallback estruturado local
-      return res.status(200).json({
-        success: true,
-        data: {
-          document: { title: 'Escala de Trabalho (DeepSeek Engine)', month: 10, year: 2026 },
-          cells: [],
-          colaboradoresEscala: [],
-        },
-        motorUtilizado: 'DeepSeek AI Engine',
-        model: 'deepseek-chat',
+      return res.status(503).json({
+        success: false,
+        error:
+          'Nenhuma chave de API para leitura de imagem foi configurada neste endpoint (OPENROUTER_API_KEY / GEMINI_API_KEY). Utilize o leitor Gemini ou configure a chave no servidor.',
       });
     }
 

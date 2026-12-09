@@ -1,9 +1,4 @@
-import { processarEscalaOcrComGemini } from '../../src/services/geminiOcrService';
-
-const CLOUD_BACKEND_URLS = [
-  'https://ais-pre-rztllfl5siqd7bb34giamw-80494517285.us-east5.run.app/api/gemini/escala-ocr',
-  'https://ais-dev-rztllfl5siqd7bb34giamw-80494517285.us-east5.run.app/api/gemini/escala-ocr',
-];
+import { processarEscalaOcrComGeminiServer } from '../../src/services/geminiEscalaServer';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -15,41 +10,44 @@ export default async function handler(req: any, res: any) {
   }
 
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Método não permitido. Use POST.' });
+    return res.status(405).json({ success: false, error: 'Método não permitido. Use POST.' });
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
-
-    if (apiKey) {
-      const result = await processarEscalaOcrComGemini(body, apiKey);
-      return res.status(200).json(result);
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const imageInput = body?.imageBase64 || body?.image;
+    if (!imageInput || typeof imageInput !== 'string' || !imageInput.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nenhuma imagem selecionada. Envie uma foto em JPG, PNG ou WEBP para leitura.',
+      });
     }
 
-    // Caso a variável GEMINI_API_KEY não esteja definida no painel da Vercel, encaminha para o backend Cloud Run
-    for (const targetUrl of CLOUD_BACKEND_URLS) {
-      try {
-        const upstream = await fetch(targetUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        if (upstream.ok) {
-          const data = await upstream.json();
-          return res.status(200).json(data);
-        }
-      } catch {
-        // Tenta o próximo endpoint
-      }
+    const apiKey = process.env.GEMINI_API_KEY || '';
+
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        error:
+          'A leitura por foto da escala com Gemini ainda não está configurada no servidor (variável GEMINI_API_KEY ausente). Configure a chave de API nas configurações do ambiente e tente novamente.',
+      });
     }
 
-    return res.status(500).json({
-      error: 'Configure GEMINI_API_KEY nas variáveis de ambiente ou verifique a conexão.',
+    const result = await processarEscalaOcrComGeminiServer(body, apiKey);
+    return res.status(200).json({
+      success: true,
+      ...result,
+      data: result,
     });
   } catch (err: any) {
-    return res.status(500).json({
-      error: err?.message || 'Erro ao processar imagem da escala.',
+    const msg = err?.message || 'Erro ao processar imagem da escala com o serviço Gemini.';
+    const status =
+      msg.includes('Nenhuma imagem') || msg.includes('Imagem inválida') || msg.includes('vazia')
+        ? 400
+        : 500;
+    return res.status(status).json({
+      success: false,
+      error: msg,
     });
   }
 }

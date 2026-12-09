@@ -31,6 +31,10 @@ import {
   AlertTriangle,
   Users,
   Undo2,
+  Send,
+  Mail,
+  MessageCircle,
+  FileDown,
 } from 'lucide-react';
 import {
   analisarConflitosEscala,
@@ -43,7 +47,20 @@ import { ModalImportarEscalaImagem } from './ModalImportarEscalaImagem';
 import {
   desfazerUltimaImportacao,
   obterUltimoSnapshotImportacao,
+  salvarSnapshotImportacao,
 } from './importadorEscalaImagemService';
+import {
+  gerarEscala12x36,
+  gerarEscala5x2,
+  planejarAlocacoes12x36,
+  PadraoFolgas5x2,
+} from './geradorEscalaPosto';
+import {
+  montarMensagemEscalaIndividual,
+  construirLinkWhatsApp,
+  construirLinkEmail,
+} from './envioEscalaService';
+import { exportarEscalaPlannerPDF } from '../../utils/pdfGenerator';
 
 const repoEscala = new PostoSubcollectionRepository<Escala>('escalas');
 const repoFunc = new PostoSubcollectionRepository<Funcionario>('funcionarios');
@@ -189,19 +206,37 @@ export const PlannerView: React.FC<PlannerProps> = ({
   const [mensagemUndo, setMensagemUndo] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
   const [desfazendoImportacao, setDesfazendoImportacao] = useState(false);
 
+  // Modal Gerador Automático de Escala (12x36 / 5x2 / 6x1)
+  const [modalGeradorAberto, setModalGeradorAberto] = useState(false);
+  const [modalidadeGerador, setModalidadeGerador] = useState<'12x36' | '5x2' | '6x1'>('12x36');
+  const [inverterReforco10_22, setInverterReforco10_22] = useState(false);
+  const [padraoFolgas5x2, setPadraoFolgas5x2] = useState<PadraoFolgas5x2>('SAB_DOM');
+  const [horarioPadrao5x2, setHorarioPadrao5x2] = useState<
+    '06:00-14:00' | '14:00-22:00' | '08:00-17:00' | '08:00-14:00'
+  >('06:00-14:00');
+
+  // Modal Envio Individual (WhatsApp / E-mail)
+  const [funcEnvioEscala, setFuncEnvioEscala] = useState<Funcionario | null>(null);
+  const [telefoneEnvio, setTelefoneEnvio] = useState('');
+  const [emailEnvio, setEmailEnvio] = useState('');
+  const [mensagemEnvio, setMensagemEnvio] = useState('');
+  const [copiadoEnvio, setCopiadoEnvio] = useState(false);
+
+  const snapshotDisponivel = obterUltimoSnapshotImportacao();
+
   const handleDesfazerUltimaImportacao = async () => {
     if (!postoId) return;
     const snap = obterUltimoSnapshotImportacao();
     if (!snap) {
       setMensagemUndo({
         tipo: 'erro',
-        texto: 'Nenhum histórico de importação recente encontrado para desfazer.',
+        texto: 'Nenhuma versão anterior salva encontrada para restaurar.',
       });
       setTimeout(() => setMensagemUndo(null), 5000);
       return;
     }
 
-    if (!window.confirm('Deseja realmente desfazer a última importação de escala e restaurar o estado anterior?')) {
+    if (!window.confirm('Deseja restaurar a escala anterior e desfazer a última geração/importação?')) {
       return;
     }
 
@@ -215,7 +250,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
         setMensagemUndo({ tipo: 'erro', texto: res.message });
       }
     } catch (err: any) {
-      setMensagemUndo({ tipo: 'erro', texto: `Falha ao desfazer: ${err?.message || 'Erro inesperado'}` });
+      setMensagemUndo({ tipo: 'erro', texto: `Falha ao restaurar: ${err?.message || 'Erro inesperado'}` });
     } finally {
       setDesfazendoImportacao(false);
       setTimeout(() => setMensagemUndo(null), 6000);
@@ -801,40 +836,116 @@ export const PlannerView: React.FC<PlannerProps> = ({
     if (funcionariosAtivos.length === 0) return;
     setSalvandoAuto(true);
     try {
-      const loteTotal: Escala[] = [];
-      const agora = new Date().toISOString();
+      const escalasMesAtual = escalas.filter((e) => e.data && e.data.startsWith(mesAnoStr));
+      let loteTotal: Escala[] = [];
+      let resumoTexto = '';
 
-      for (let i = 0; i < funcionariosAtivos.length; i++) {
-        const func = funcionariosAtivos[i];
-        const diaFolgaBase = (i % 7) + 1;
-        const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
-        const horarios = obterHorarioPorTurno(turnoBase);
+      if (modalidadeGerador === '12x36') {
+        const res12 = gerarEscala12x36({
+          anoMes: mesAnoStr,
+          funcionarios: funcionariosAtivos,
+          inverterReforco10_22,
+        });
+        loteTotal = res12.escalas;
+        resumoTexto = `Escala 12x36 gerada (${res12.totalFuncionariosEscalados} colaboradores · ${
+          res12.totalImpar ?? 0
+        } Ímpar / ${res12.totalPar ?? 0} Par · ${
+          inverterReforco10_22 ? 'Reforço 10h–22h: 1G + 2D' : 'Reforço 10h–22h: 2G + 1D'
+        }). Você pode restaurar a escala anterior a qualquer momento.`;
+      } else if (modalidadeGerador === '5x2') {
+        const res52 = gerarEscala5x2({
+          anoMes: mesAnoStr,
+          funcionarios: funcionariosAtivos,
+          padraoFolgas: padraoFolgas5x2,
+          horarioPadrao: horarioPadrao5x2,
+        });
+        loteTotal = res52.escalas;
+        resumoTexto = `Escala 5x2 gerada para ${res52.totalFuncionariosEscalados} colaboradores. Você pode restaurar a escala anterior a qualquer momento.`;
+      } else {
+        const agora = new Date().toISOString();
+        for (let i = 0; i < funcionariosAtivos.length; i++) {
+          const func = funcionariosAtivos[i];
+          const diaFolgaBase = (i % 7) + 1;
+          const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+          const horarios = obterHorarioPorTurno(turnoBase);
 
-        for (let day = 1; day <= daysInMonth; day++) {
-          const dateStr = formatDayDate(day);
-          const isFolga = (day - diaFolgaBase) % 7 === 0;
-          loteTotal.push({
-            id: `escala-${func.id}-${dateStr}`,
-            postoId,
-            funcionarioId: func.id,
-            funcionarioNome: func.nome,
-            data: dateStr,
-            turno: isFolga ? 'Folga' : turnoBase,
-            horarioInicio: isFolga ? '00:00' : horarios.inicio,
-            horarioFim: isFolga ? '00:00' : horarios.fim,
-            status: isFolga ? 'FOLGA' : 'TRABALHO',
-            observacao: isFolga ? 'S (Folga 6x1)' : '',
-            criadoEm: agora,
-            atualizadoEm: agora,
-          });
+          for (let day = 1; day <= daysInMonth; day++) {
+            const dateStr = formatDayDate(day);
+            const isFolga = (day - diaFolgaBase) % 7 === 0;
+            loteTotal.push({
+              id: `${func.id}_${dateStr}`,
+              postoId,
+              funcionarioId: func.id,
+              funcionarioNome: func.nome,
+              data: dateStr,
+              turno: isFolga ? 'Folga' : turnoBase,
+              horarioInicio: isFolga ? '00:00' : horarios.inicio,
+              horarioFim: isFolga ? '00:00' : horarios.fim,
+              status: isFolga ? 'FOLGA' : 'TRABALHO',
+              ala: func.ala,
+              turma: func.turma,
+              modalidade: '6x1',
+              observacao: isFolga ? 'S (Folga 6x1)' : '',
+              criadoEm: agora,
+              atualizadoEm: agora,
+            });
+          }
         }
+        resumoTexto = `Escala 6x1 gerada para ${funcionariosAtivos.length} colaboradores. Você pode restaurar a escala anterior a qualquer momento.`;
       }
 
-      await repoEscala.saveBatch(postoId, loteTotal);
-      onReload();
+      if (loteTotal.length > 0) {
+        const existentesPorFuncData = new Map<string, Escala[]>();
+        escalasMesAtual.forEach((ex) => {
+          const k = `${ex.funcionarioId}_${ex.data}`;
+          if (!existentesPorFuncData.has(k)) existentesPorFuncData.set(k, []);
+          existentesPorFuncData.get(k)!.push(ex);
+        });
+
+        const extrasParaExcluir: string[] = [];
+        const idsNovos: string[] = [];
+
+        const loteNormalizado = loteTotal.map((item) => {
+          const k = `${item.funcionarioId}_${item.data}`;
+          const exList = existentesPorFuncData.get(k) || [];
+          if (exList.length > 0) {
+            const principal = exList[0];
+            exList.slice(1).forEach((dup) => extrasParaExcluir.push(dup.id));
+            return {
+              ...item,
+              id: principal.id,
+              criadoEm: principal.criadoEm || item.criadoEm,
+            };
+          }
+          idsNovos.push(item.id);
+          return item;
+        });
+
+        salvarSnapshotImportacao(postoId, mesAnoStr, escalasMesAtual, idsNovos);
+        if (extrasParaExcluir.length > 0) {
+          await repoEscala.deleteBatch(postoId, extrasParaExcluir);
+        }
+        await repoEscala.saveBatch(postoId, loteNormalizado);
+        setMensagemUndo({ tipo: 'sucesso', texto: resumoTexto });
+        setModalGeradorAberto(false);
+        await onReload();
+      }
     } finally {
       setSalvandoAuto(false);
     }
+  };
+
+  const abrirModalEnvioIndividual = (func: Funcionario) => {
+    const msg = montarMensagemEscalaIndividual({
+      funcionario: func,
+      escalasMes: escalas,
+      anoMes: mesAnoStr,
+    });
+    setFuncEnvioEscala(func);
+    setTelefoneEnvio(func.telefone && func.telefone !== '—' ? func.telefone : '');
+    setEmailEnvio(func.email || '');
+    setMensagemEnvio(msg);
+    setCopiadoEnvio(false);
   };
 
   // ============================================================================
@@ -1272,31 +1383,31 @@ export const PlannerView: React.FC<PlannerProps> = ({
           <button
             type="button"
             onClick={() => setModalImportarImagemAberto(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition shadow-xs cursor-pointer active:scale-98"
+            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition shadow-xs cursor-pointer active:scale-98"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>Importar por Imagem</span>
+            <Camera className="w-4 h-4" />
+            <span>Importar por Foto</span>
           </button>
 
           <button
             type="button"
             disabled={salvandoAuto || funcionariosAtivos.length === 0}
-            onClick={handleGerarEscalaMesInteiro}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer"
+            onClick={() => setModalGeradorAberto(true)}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition disabled:opacity-50 cursor-pointer"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-500" />
-            <span>{salvandoAuto ? 'Processando...' : 'Gerar Escala 6x1'}</span>
+            <Zap className="w-4 h-4" />
+            <span>{salvandoAuto ? 'Processando...' : 'Gerar Escala (5x2 / 12x36)'}</span>
           </button>
 
           <button
             type="button"
-            disabled={desfazendoImportacao}
+            disabled={desfazendoImportacao || !snapshotDisponivel}
             onClick={handleDesfazerUltimaImportacao}
-            title="Desfazer a última importação de escala e restaurar o estado anterior"
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer"
+            title="Restaurar a versão anterior da escala antes da última importação ou geração automática"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-lg transition disabled:opacity-40 cursor-pointer"
           >
-            <Undo2 className="w-3.5 h-3.5 text-slate-500" />
-            <span>{desfazendoImportacao ? 'Restaurando...' : 'Desfazer'}</span>
+            <Undo2 className="w-4 h-4 text-amber-700" />
+            <span>{desfazendoImportacao ? 'Restaurando...' : 'Restaurar escala anterior'}</span>
           </button>
 
           <button
@@ -1304,7 +1415,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
             disabled={limpandoPlanner || escalas.filter((e) => e.data && e.data.startsWith(mesAnoStr)).length === 0}
             onClick={handleLimparPlannerMes}
             title="Limpar todos os registros de escala do mês atual"
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-200 text-xs font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-200 text-xs font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer print:hidden"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>{limpandoPlanner ? 'Limpando...' : 'Limpar Mês'}</span>
@@ -1312,10 +1423,26 @@ export const PlannerView: React.FC<PlannerProps> = ({
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition cursor-pointer print:hidden"
+            onClick={() =>
+              exportarEscalaPlannerPDF({
+                funcionarios: funcionariosAtivos,
+                escalas,
+                anoMes: mesAnoStr,
+                mesLabel: monthName,
+              })
+            }
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold rounded-lg transition cursor-pointer print:hidden"
           >
-            <Printer className="w-3.5 h-3.5 text-slate-500" />
+            <FileDown className="w-4 h-4 text-slate-600" />
+            <span>PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition cursor-pointer print:hidden"
+          >
+            <Printer className="w-4 h-4 text-slate-500" />
             <span>Imprimir</span>
           </button>
         </div>
@@ -1534,32 +1661,41 @@ export const PlannerView: React.FC<PlannerProps> = ({
                         <div className="flex items-center justify-between gap-1 sm:gap-2">
                           <div className="truncate min-w-0">
                             <div className="font-bold text-slate-900 truncate max-w-[85px] sm:max-w-[130px] md:max-w-none">{func.nome}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
+                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
                               <span className="text-[10px] text-slate-500">{func.cargo}</span>
-                              <span
-                                className={`text-[9px] px-1.5 py-0.2 rounded font-bold border ${
-                                  obterSiglaTurno(func.turnoPreferencial) === 'ADM'
-                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                                    : obterSiglaTurno(func.turnoPreferencial) === 'HOR'
-                                    ? 'bg-teal-50 text-teal-800 border-teal-200'
-                                    : obterSiglaTurno(func.turnoPreferencial) === 'T2'
-                                    ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                    : obterSiglaTurno(func.turnoPreferencial) === 'T3'
-                                    ? 'bg-purple-50 text-purple-800 border-purple-200'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                                }`}
-                              >
-                                {obterSiglaTurno(func.turnoPreferencial)}
-                              </span>
+                              {func.ala && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.2 rounded font-bold border ${
+                                    func.ala === 'GASOLINA'
+                                      ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                      : 'bg-cyan-50 text-cyan-900 border-cyan-300'
+                                  }`}
+                                >
+                                  {func.ala === 'GASOLINA' ? 'GAS' : 'DIE'}
+                                </span>
+                              )}
+                              {func.turma && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                                  {func.turma === 'IMPAR' ? 'ÍMP' : 'PAR'}
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0 print:hidden">
+                            <button
+                              type="button"
+                              onClick={() => abrirModalEnvioIndividual(func)}
+                              title="Enviar escala individual por WhatsApp ou E-mail"
+                              className="p-1.5 text-teal-600 hover:bg-teal-50 rounded transition cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => handlePreencherRevezamento6x1(func)}
                               title="Preencher escala 6x1 para este funcionário"
-                              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition"
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -1567,7 +1703,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
                               type="button"
                               onClick={() => abrirEdicaoFuncionario(func)}
                               title="Alterar cadastro deste funcionário"
-                              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition"
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition cursor-pointer"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -1575,7 +1711,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
                               type="button"
                               onClick={() => handleLimparEscalaFuncionarioMes(func)}
                               title="Excluir/Limpar escala do mês deste funcionário"
-                              className="p-1 text-red-500 hover:bg-red-50 rounded transition"
+                              className="p-1.5 text-red-500 hover:bg-red-50 rounded transition cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1597,25 +1733,42 @@ export const PlannerView: React.FC<PlannerProps> = ({
                         let label = '·';
 
                         if (status === 'TRABALHO' || status === 'PLANTAO') {
-                          const sig =
-                            status === 'PLANTAO'
-                              ? 'PLT'
-                              : obterSiglaTurno(esc?.turno || func.turnoPreferencial, esc?.horarioInicio);
-                          label = sig;
-                          if (sig === 'T1') {
-                            cellStyle = 'bg-amber-100 text-amber-900 font-bold hover:bg-amber-200';
-                          } else if (sig === 'T2') {
-                            cellStyle = 'bg-blue-100 text-blue-900 font-bold hover:bg-blue-200';
-                          } else if (sig === 'HOR') {
-                            cellStyle = 'bg-teal-100 text-teal-900 font-bold hover:bg-teal-200';
-                          } else if (sig === 'ADM') {
-                            cellStyle = 'bg-indigo-100 text-indigo-900 font-bold hover:bg-indigo-200';
-                          } else if (sig === 'T3') {
-                            cellStyle = 'bg-purple-100 text-purple-900 font-bold hover:bg-purple-200';
-                          } else if (sig === 'PLT') {
-                            cellStyle = 'bg-sky-100 text-sky-900 font-bold hover:bg-sky-200';
+                          const is12x36 =
+                            esc?.modalidade === '12x36' ||
+                            (esc?.horarioInicio === '06:00' && esc?.horarioFim === '18:00') ||
+                            (esc?.horarioInicio === '10:00' && esc?.horarioFim === '22:00') ||
+                            (esc?.horarioInicio === '18:00' && esc?.horarioFim === '06:00');
+
+                          if (is12x36 && esc?.horarioInicio && esc?.horarioFim) {
+                            label = `${esc.horarioInicio.slice(0, 2)}-${esc.horarioFim.slice(0, 2)}`;
+                            if (esc.horarioInicio === '06:00') {
+                              cellStyle = 'bg-amber-100 text-amber-950 font-bold hover:bg-amber-200';
+                            } else if (esc.horarioInicio === '10:00') {
+                              cellStyle = 'bg-violet-100 text-violet-950 font-bold hover:bg-violet-200';
+                            } else {
+                              cellStyle = 'bg-slate-800 text-white font-bold hover:bg-slate-700';
+                            }
                           } else {
-                            cellStyle = 'bg-teal-100 text-teal-900 font-bold hover:bg-teal-200';
+                            const sig =
+                              status === 'PLANTAO'
+                                ? 'PLT'
+                                : obterSiglaTurno(esc?.turno || func.turnoPreferencial, esc?.horarioInicio);
+                            label = sig;
+                            if (sig === 'T1') {
+                              cellStyle = 'bg-amber-100 text-amber-900 font-bold hover:bg-amber-200';
+                            } else if (sig === 'T2') {
+                              cellStyle = 'bg-blue-100 text-blue-900 font-bold hover:bg-blue-200';
+                            } else if (sig === 'HOR') {
+                              cellStyle = 'bg-teal-100 text-teal-900 font-bold hover:bg-teal-200';
+                            } else if (sig === 'ADM') {
+                              cellStyle = 'bg-indigo-100 text-indigo-900 font-bold hover:bg-indigo-200';
+                            } else if (sig === 'T3') {
+                              cellStyle = 'bg-purple-100 text-purple-900 font-bold hover:bg-purple-200';
+                            } else if (sig === 'PLT') {
+                              cellStyle = 'bg-sky-100 text-sky-900 font-bold hover:bg-sky-200';
+                            } else {
+                              cellStyle = 'bg-teal-100 text-teal-900 font-bold hover:bg-teal-200';
+                            }
                           }
                         } else if (status === 'FOLGA') {
                           cellStyle = 'bg-emerald-100 text-emerald-900 font-black hover:bg-emerald-200';
@@ -1749,6 +1902,55 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                 })}
                 <td className="py-2 px-3 text-center bg-slate-950 text-slate-400 text-[10px]">
                   Total/dia
+                </td>
+              </tr>
+
+              {/* Cobertura Mínima Hora a Hora por Ala (Gasolina e Diesel >= 2) */}
+              <tr className="bg-slate-800 text-white font-mono text-[10px] border-t border-slate-700">
+                <td className="py-2 px-3 sticky left-0 bg-slate-800 z-10 border-r border-slate-700">
+                  <div className="font-bold text-[11px] text-teal-300">Alas Mín./Hora (24h)</div>
+                  <div className="text-[9px] text-slate-400">Gasolina / Diesel (&gt;= 2)</div>
+                </td>
+                {daysArray.map((day) => {
+                  const cobAla = resultadoAuditoria.coberturaHorariaPorDia[day];
+                  const minG = cobAla?.minimoGasolinaDia ?? 0;
+                  const minD = cobAla?.minimoDieselDia ?? 0;
+                  const temCritG = (cobAla?.horasCriticasGasolina?.length || 0) > 0;
+                  const temCritD = (cobAla?.horasCriticasDiesel?.length || 0) > 0;
+                  const semTrab = (resultadoAuditoria.coberturaPorDia[day]?.totalTrabalho || 0) === 0;
+                  const alertaAla = !semTrab && (temCritG || temCritD);
+
+                  return (
+                    <td
+                      key={`ala-cob-${day}`}
+                      title={
+                        semTrab
+                          ? `Dia ${day}: Sem turnos lançados`
+                          : `Dia ${day} (24h): Mínimo Gasolina = ${minG}/h | Mínimo Diesel = ${minD}/h${
+                              temCritG ? `\n⚠ Gasolina < 2h: ${cobAla.horasCriticasGasolina.map((h) => `${h}h`).join(', ')}` : ''
+                            }${temCritD ? `\n⚠ Diesel < 2h: ${cobAla.horasCriticasDiesel.map((h) => `${h}h`).join(', ')}` : ''}`
+                      }
+                      className={`p-1 text-center border-r border-slate-700 ${
+                        alertaAla ? 'bg-red-950/90 text-red-200 font-bold' : 'bg-slate-800'
+                      }`}
+                    >
+                      {semTrab ? (
+                        <span className="text-slate-500">—</span>
+                      ) : (
+                        <div className="text-[9px] leading-tight">
+                          <div className={temCritG ? 'text-red-300 font-bold' : 'text-amber-300'}>
+                            G:{minG}
+                          </div>
+                          <div className={temCritD ? 'text-red-300 font-bold' : 'text-cyan-300'}>
+                            D:{minD}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="py-2 px-3 text-center bg-slate-900 text-[10px] text-slate-300">
+                  Mín. &gt;= 2
                 </td>
               </tr>
             </tfoot>
@@ -2443,8 +2645,275 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
         funcionarios={funcionarios}
         anoMesAtual={mesAnoStr}
         currentDate={currentDate}
-        onSuccess={onReload}
+        onSuccess={async () => {
+          setMensagemUndo({
+            tipo: 'sucesso',
+            texto:
+              'Escala importada e aplicada com sucesso! Use "Restaurar escala anterior" se precisar desfazer.',
+          });
+          await onReload();
+        }}
       />
+
+      {/* MODAL GERADOR AUTOMÁTICO DE ESCALA (5x2 / 12x36 / 6x1) */}
+      {modalGeradorAberto && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Gerar Escala Automática — {monthName}</h3>
+                <p className="text-xs text-slate-300">
+                  A versão atual será salva antes de aplicar para permitir &quot;Restaurar escala anterior&quot;.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalGeradorAberto(false)}
+                className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs sm:text-sm">
+              <div>
+                <label className="block font-bold text-slate-800 mb-2">Modalidade de Escala</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: '12x36', title: '12x36 (Posto)', sub: 'Ímpar / Par · Alas' },
+                      { id: '5x2', title: '5x2 (Comercial)', sub: '5 dias + 2 folgas' },
+                      { id: '6x1', title: '6x1 (Padrão)', sub: '6 dias + 1 folga' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setModalidadeGerador(opt.id)}
+                      className={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                        modalidadeGerador === opt.id
+                          ? 'border-teal-600 bg-teal-50 text-teal-950'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <div className="font-extrabold text-sm">{opt.title}</div>
+                      <div className="text-[11px] opacity-80">{opt.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {modalidadeGerador === '12x36' && (
+                <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <div className="font-bold text-slate-900">
+                    Modelo-base por turma (11 por dia · 22 funcionários no total):
+                  </div>
+                  <ul className="space-y-1 text-xs text-slate-700">
+                    <li>• <strong>06h–18h:</strong> 2 Gasolina + 2 Diesel</li>
+                    <li>
+                      • <strong>10h–22h:</strong>{' '}
+                      {inverterReforco10_22 ? (
+                        <strong className="text-teal-800">1 Gasolina + 2 Diesel (Reforço invertido)</strong>
+                      ) : (
+                        <strong>2 Gasolina + 1 Diesel (Padrão)</strong>
+                      )}
+                    </li>
+                    <li>• <strong>18h–06h:</strong> 2 Gasolina + 2 Diesel (com virada noturna)</li>
+                  </ul>
+
+                  <label className="flex items-start gap-2.5 pt-2 border-t border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={inverterReforco10_22}
+                      onChange={(e) => setInverterReforco10_22(e.target.checked)}
+                      className="mt-1 w-4 h-4 accent-teal-600"
+                    />
+                    <span className="text-xs text-slate-800">
+                      <strong>Inverter reforço das 10h–22h</strong> — passar para{' '}
+                      <strong>1 Gasolina + 2 Diesel</strong>
+                    </span>
+                  </label>
+
+                  {(() => {
+                    const prev = planejarAlocacoes12x36(funcionariosAtivos, inverterReforco10_22);
+                    return prev.avisos.length > 0 ? (
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+                        {prev.avisos.map((av, i) => (
+                          <div key={i}>• {av}</div>
+                        ))}
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+              )}
+
+              {modalidadeGerador === '5x2' && (
+                <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Padrão de Folgas (2 dias seguidos)</label>
+                    <select
+                      value={padraoFolgas5x2}
+                      onChange={(e) => setPadraoFolgas5x2(e.target.value as PadraoFolgas5x2)}
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                    >
+                      <option value="SAB_DOM">Sábado e Domingo</option>
+                      <option value="DOM_SEG">Domingo e Segunda-feira</option>
+                      <option value="ALTERNADA">Revezamento alternado entre a equipe</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Horário Padrão (quando não definido)</label>
+                    <select
+                      value={horarioPadrao5x2}
+                      onChange={(e) => setHorarioPadrao5x2(e.target.value as any)}
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                    >
+                      <option value="06:00-14:00">06:00 às 14:00 (Manhã)</option>
+                      <option value="14:00-22:00">14:00 às 22:00 (Tarde)</option>
+                      <option value="08:00-17:00">08:00 às 17:00 (Administrativo)</option>
+                      <option value="08:00-14:00">08:00 às 14:00 (Horista)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {modalidadeGerador === '6x1' && (
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs text-slate-700">
+                  Gera a escala mensal 6x1 para os <strong>{funcionariosAtivos.length}</strong> colaboradores ativos usando o turno preferencial de cada cadastro com 1 folga semanal (DSR).
+                </div>
+              )}
+            </div>
+
+            <div className="bg-slate-50 px-5 py-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setModalGeradorAberto(false)}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoAuto || funcionariosAtivos.length === 0}
+                onClick={handleGerarEscalaMesInteiro}
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-xs shadow-sm disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircle className="w-4 h-4" />
+                {salvandoAuto ? 'Gerando...' : `Confirmar e gerar ${modalidadeGerador}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ENVIO INDIVIDUAL DA ESCALA (WHATSAPP E E-MAIL) */}
+      {funcEnvioEscala && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Enviar Escala — {funcEnvioEscala.nome}</h3>
+                <p className="text-xs text-slate-300 capitalize">{monthName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFuncEnvioEscala(null)}
+                className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">WhatsApp do Colaborador</label>
+                  <input
+                    type="text"
+                    value={telefoneEnvio}
+                    onChange={(e) => setTelefoneEnvio(e.target.value)}
+                    placeholder="(48) 99999-9999"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">E-mail do Colaborador</label>
+                  <input
+                    type="email"
+                    value={emailEnvio}
+                    onChange={(e) => setEmailEnvio(e.target.value)}
+                    placeholder="nome@posto.com"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Prévia da Mensagem</label>
+                <textarea
+                  rows={10}
+                  value={mensagemEnvio}
+                  onChange={(e) => setMensagemEnvio(e.target.value)}
+                  className="w-full p-3 border border-slate-300 rounded-xl font-mono text-[11px] bg-slate-50"
+                />
+              </div>
+            </div>
+
+            <div className="bg-slate-50 px-5 py-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(mensagemEnvio.replace(/\*/g, ''));
+                  setCopiadoEnvio(true);
+                  setTimeout(() => setCopiadoEnvio(false), 2500);
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                {copiadoEnvio ? 'Texto copiado!' : 'Copiar texto'}
+              </button>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                {(() => {
+                  const waHref = construirLinkWhatsApp(telefoneEnvio, mensagemEnvio);
+                  const mailHref = construirLinkEmail({
+                    email: emailEnvio,
+                    funcionarioNome: funcEnvioEscala.nome,
+                    anoMes: mesAnoStr,
+                    mensagem: mensagemEnvio,
+                  });
+
+                  return (
+                    <>
+                      <a
+                        href={mailHref}
+                        className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs"
+                      >
+                        <Mail className="w-4 h-4" />
+                        Enviar E-mail
+                      </a>
+                      {waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          Enviar WhatsApp
+                        </a>
+                      ) : (
+                        <span className="min-h-[44px] inline-flex items-center justify-center px-3 py-2 rounded-xl bg-slate-200 text-slate-500 text-xs font-semibold">
+                          Informe DDD + número para WhatsApp
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,5 +1,6 @@
-import { AIProvider, defaultAIProvider, openRouterProvider } from './aiProvider';
-import { defaultDeepSeekProvider, DeepSeekProvider } from './deepseekProvider';
+import { AIProvider, openRouterProvider } from './aiProvider';
+import { defaultDeepSeekProvider } from './deepseekProvider';
+import { defaultGeminiVisionProvider } from './geminiVisionProvider';
 import {
   processarLeituraBrutaParaValidacao,
   ResultadoImportacaoEscala,
@@ -12,16 +13,17 @@ export interface ScheduleProcessOptions {
   mimeType?: string;
   motor?: 'deepseek' | 'openrouter' | 'gemini';
   provider?: AIProvider;
+  signal?: AbortSignal;
 }
 
 /**
- * ScheduleImageImporter — Atua como ponte entre o provedor de IA (DeepSeek / OpenRouter / Gemini)
+ * ScheduleImageImporter — Atua como ponte entre o provedor de IA (Gemini Vision / DeepSeek / OpenRouter)
  * e o motor determinístico de validação de negócios do Posto ADM.
  */
 export class ScheduleImageImporter {
   private defaultProvider: AIProvider;
 
-  constructor(provider: AIProvider = defaultDeepSeekProvider) {
+  constructor(provider: AIProvider = defaultGeminiVisionProvider) {
     this.defaultProvider = provider;
   }
 
@@ -35,9 +37,11 @@ export class ScheduleImageImporter {
   ): Promise<ResultadoImportacaoEscala> {
     const mesAnoStr = `${year}-${String(month).padStart(2, '0')}`;
 
-    // Escolhe o provedor baseado na opção informada (priorizando DeepSeek quando solicitado)
+    // Escolhe o provedor baseado na opção informada (priorizando Gemini Vision server-side)
     let activeProvider = options?.provider || this.defaultProvider;
-    if (options?.motor === 'deepseek') {
+    if (options?.motor === 'gemini') {
+      activeProvider = defaultGeminiVisionProvider;
+    } else if (options?.motor === 'deepseek') {
       activeProvider = defaultDeepSeekProvider;
     } else if (options?.motor === 'openrouter') {
       activeProvider = openRouterProvider;
@@ -47,16 +51,17 @@ export class ScheduleImageImporter {
     const aiResponse = await activeProvider.analyzeScheduleImage(imageBase64, {
       mimeType: options?.mimeType || 'image/jpeg',
       mesAnoReferencia: mesAnoStr,
+      signal: options?.signal,
     });
 
     if (!aiResponse || !aiResponse.success) {
-      throw new Error(aiResponse?.error || 'A imagem não pôde ser analisada pelo modelo de IA.');
+      throw new Error(aiResponse?.error || 'A imagem não pôde ser analisada pelo serviço de visão.');
     }
 
-    // 2. Extrai os dados crus (cells/grid) retornado pelo modelo
+    // 2. Extrai os dados crus (registrosExtraidos/cells/grid) retornados pelo modelo
     const rawData = aiResponse.data || aiResponse;
 
-    // 3. Executa a validação rigorosa 100% determinística do Posto ADM (resolveEmployee, resolveShift)
+    // 3. Executa a validação rigorosa determinística do Posto ADM (resolveEmployee, resolveShift, horários, turma, ala)
     const resultadoValidado = processarLeituraBrutaParaValidacao(
       rawData,
       employees,
@@ -66,10 +71,10 @@ export class ScheduleImageImporter {
     );
 
     resultadoValidado.motorUtilizado =
-      aiResponse.motorUtilizado || rawData?.motorUtilizado || (options?.motor === 'deepseek' ? 'DeepSeek AI' : 'IA Multimodal');
+      aiResponse.motorUtilizado || rawData?.motorUtilizado || 'Gemini Vision';
 
     return resultadoValidado;
   }
 }
 
-export const scheduleImageImporter = new ScheduleImageImporter(defaultDeepSeekProvider);
+export const scheduleImageImporter = new ScheduleImageImporter(defaultGeminiVisionProvider);

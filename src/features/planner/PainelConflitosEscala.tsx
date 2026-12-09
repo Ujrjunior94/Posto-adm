@@ -58,7 +58,18 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
   const [tempMaxDias, setTempMaxDias] = useState(configRegras.maximoDiasConsecutivos ?? 6);
   const [tempAlertarTurno, setTempAlertarTurno] = useState(configRegras.alertarTurnoDescoberto ?? true);
 
-  const { total, criticos, avisos, interjornadas, diasSemDescanso, faltaCobertura } = resultadoAuditoria.estatisticas;
+  const {
+    total,
+    criticos,
+    avisos,
+    interjornadas,
+    diasSemDescanso,
+    faltaCobertura,
+    faltaCoberturaAlas,
+    horariosInvalidos,
+    sobreposicoes,
+    camposAusentes,
+  } = resultadoAuditoria.estatisticas;
   const semConflitos = total === 0;
 
   const salvarConfigRegras = (e: React.FormEvent) => {
@@ -80,13 +91,23 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
 
   const conflitosFiltradosModal = resultadoAuditoria.conflitos.filter((c) => {
     if (filtroTipoModal === 'INTERJORNADA') {
-      return c.tipo === 'INTERJORNADA_INSUFICIENTE' || c.tipo === 'DOBRA_DE_TURNO_DIRETO';
+      return (
+        c.tipo === 'INTERJORNADA_INSUFICIENTE' ||
+        c.tipo === 'DOBRA_DE_TURNO_DIRETO' ||
+        c.tipo === 'SOBREPOSICAO_HORARIO' ||
+        c.tipo === 'HORARIO_INVALIDO' ||
+        c.tipo === 'DUPLICIDADE_TURNO_MESMO_DIA'
+      );
     }
     if (filtroTipoModal === 'DIAS_SEGUIDOS') {
-      return c.tipo === 'DIAS_CONSECUTIVOS_SEM_DESCANSO';
+      return c.tipo === 'DIAS_CONSECUTIVOS_SEM_DESCANSO' || c.tipo === 'CAMPO_OBRIGATORIO_AUSENTE';
     }
     if (filtroTipoModal === 'COBERTURA') {
-      return c.tipo === 'TURNO_SEM_COBERTURA' || c.tipo === 'COBERTURA_ABAIXO_DO_MINIMO';
+      return (
+        c.tipo === 'TURNO_SEM_COBERTURA' ||
+        c.tipo === 'COBERTURA_ABAIXO_DO_MINIMO' ||
+        c.tipo === 'COBERTURA_ALA_ABAIXO_MINIMO'
+      );
     }
     return true;
   });
@@ -148,15 +169,25 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
               <p className="text-xs text-slate-600 mt-0.5">
                 {semConflitos ? (
                   <span>
-                    Descansos interjornadas de 11h (CLT Art. 66), limite semanal de 6x1 (CLT Art. 67) e cobertura mínima de turnos atendidos.
+                    {resultadoAuditoria.modo12x36Detectado
+                      ? 'Escala 12x36 validada: cobertura >= 2 colaboradores por ala (Gasolina e Diesel) em todas as 24h, sem duplicidades ou sobreposições.'
+                      : 'Descansos interjornadas de 11h (CLT Art. 66), limite semanal de 6x1 (CLT Art. 67) e cobertura mínima de turnos atendidos.'}
                   </span>
                 ) : (
                   <span>
-                    {interjornadas > 0 && `${interjornadas} descanso(s) < 11h`}
-                    {interjornadas > 0 && (diasSemDescanso > 0 || faltaCobertura > 0) && ' • '}
-                    {diasSemDescanso > 0 && `${diasSemDescanso} funcionário(s) > 6 dias sem folga`}
-                    {diasSemDescanso > 0 && faltaCobertura > 0 && ' • '}
-                    {faltaCobertura > 0 && `${faltaCobertura} turno(s) sem cobertura mínima`}
+                    {[
+                      faltaCoberturaAlas > 0
+                        ? `${faltaCoberturaAlas} dia(s) com ala Gasolina/Diesel abaixo de 2 pessoas`
+                        : null,
+                      faltaCobertura > 0 ? `${faltaCobertura} turno(s) sem cobertura mínima` : null,
+                      sobreposicoes > 0 ? `${sobreposicoes} sobreposição(ões) de horário` : null,
+                      horariosInvalidos > 0 ? `${horariosInvalidos} horário(s) inválido(s)` : null,
+                      interjornadas > 0 ? `${interjornadas} descanso(s) < 11h` : null,
+                      diasSemDescanso > 0 ? `${diasSemDescanso} colaborador(es) > 6 dias sem folga` : null,
+                      camposAusentes > 0 ? `${camposAusentes} registro(s) sem turma/ala` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </span>
                 )}
               </p>
@@ -300,7 +331,7 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Falta de Cobertura ({faltaCobertura})
+                Cobertura Turnos & Alas ({faltaCobertura + faltaCoberturaAlas})
               </button>
             </div>
 

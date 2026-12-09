@@ -1,12 +1,3 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-
-declare const process: {
-  env: {
-    GEMINI_API_KEY?: string;
-    VITE_GEMINI_API_KEY?: string;
-  };
-};
-
 const CLOUD_BACKEND_URLS = [
   'https://ais-pre-rztllfl5siqd7bb34giamw-80494517285.us-east5.run.app',
   'https://ais-dev-rztllfl5siqd7bb34giamw-80494517285.us-east5.run.app',
@@ -636,167 +627,9 @@ export function normalizarTurnoPreferencialCadastro(turnoRaw?: string, horarioIn
 }
 
 /**
- * Executa a leitura e estruturação completa de Escala usando uma chave Gemini fornecida.
- * Utiliza JSON nativo sem responseSchema aninhado pesado para garantir resposta rápida (2 a 5 segundos)
- * sem timeouts no Cloud Run ou Vercel.
+ * Nota: A execução server-side com @google/genai foi centralizada em src/services/geminiEscalaServer.ts.
+ * O frontend consome /api/gemini/escala-ocr via requisitarLeituraEscalaOCR ou GeminiVisionProvider.
  */
-export async function processarEscalaOcrComGemini(
-  payload: EscalaOcrRequestPayload,
-  apiKey: string
-): Promise<any> {
-  const {
-    imageBase64,
-    mimeType = 'image/jpeg',
-    funcionariosCadastrados = [],
-    mesAnoReferencia,
-  } = payload;
-
-  const ai = new GoogleGenAI({ apiKey });
-  const { cleanBase64, mimeType: normalizedMimeType } = prepararImagemMultimodal(imageBase64, mimeType);
-
-  const anoMesAtual =
-    mesAnoReferencia && /^\d{4}-\d{2}$/.test(mesAnoReferencia)
-      ? mesAnoReferencia
-      : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-  const [anoStr, mesStr] = anoMesAtual.split('-');
-  const anoNum = parseInt(anoStr, 10) || new Date().getFullYear();
-  const mesNum = parseInt(mesStr, 10) || new Date().getMonth() + 1;
-  const diasNoMes = new Date(anoNum, mesNum, 0).getDate();
-
-  const listaFuncs = Array.isArray(funcionariosCadastrados) ? funcionariosCadastrados : [];
-
-  const prompt = `Você é um leitor óptico puro (OCR/Visão) de escalas de trabalho.
-Sua função é APENAS extrair fielmente os textos brutos, números, células, posições de linhas (rowIndex) e colunas (columnIndex) visíveis na imagem.
-
-REGRA ABSOLUTA:
-- Não tente interpretar, normalizar ou inventar nomes de funcionários.
-- Se a imagem mostrar "JOAO", retorne "JOAO".
-- Não tente interpretar, normalizar ou inventar turnos.
-- Se a imagem mostrar "06-14", retorne "06-14". Se mostrar "08-16", retorne "08-16". Se mostrar "S", retorne "S".
-- Preserve exatamente a posição da linha e da coluna de cada célula.
-
-Retorne EXCLUSIVAMENTE um objeto JSON estruturado:
-{
-  "document": {
-    "month": ${mesNum},
-    "year": ${anoNum},
-    "title": "Título ou cabeçalho visual lido na imagem"
-  },
-  "grid": {
-    "headers": ["Funcionário", "01", "02", "03", "04", "05"],
-    "rows": [
-      {
-        "rowIndex": 0,
-        "employeeCell": {
-          "rawText": "Texto exato do nome lido na linha",
-          "confidence": 0.95
-        },
-        "dayCells": [
-          {
-            "day": 1,
-            "columnIndex": 1,
-            "rawText": "Texto exato lido na célula do dia (ex: 06-14, T1, T2, S, Folga, 08-16)",
-            "confidence": 0.98
-          }
-        ]
-      }
-    ]
-  },
-  "cells": [
-    {
-      "rowIndex": 0,
-      "columnIndex": 0,
-      "rawText": "JOAO",
-      "confidence": 0.95,
-      "role": "EMPLOYEE"
-    },
-    {
-      "rowIndex": 0,
-      "columnIndex": 1,
-      "rawText": "06-14",
-      "confidence": 0.98,
-      "role": "SHIFT_VALUE"
-    }
-  ],
-  "colaboradoresEscala": [
-    {
-      "nomeOriginal": "Nome exato lido",
-      "dias": [
-        {
-          "dia": "01",
-          "codigoOriginal": "Texto exato da célula"
-        }
-      ]
-    }
-  ]
-}`;
-
-  const contents = {
-    parts: [
-      {
-        inlineData: {
-          data: cleanBase64,
-          mimeType: normalizedMimeType,
-        },
-      },
-      {
-        text: prompt,
-      },
-    ],
-  };
-
-  const baseConfig: any = {
-    systemInstruction:
-      'Você é um especialista em OCR de escalas de trabalho. Extraia todos os funcionários e seus turnos/folgas da imagem e retorne exclusivamente JSON válido.',
-    responseMimeType: 'application/json',
-    temperature: 0.1,
-  };
-
-  const modelosCandidatos = [
-    'gemini-3.8-flash',
-    'gemini-flash-latest',
-    'gemini-3.1-flash-lite',
-  ];
-  let parsed: any = null;
-  let ultimoErro: any = null;
-
-  for (const model of modelosCandidatos) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: baseConfig,
-      });
-      if (response && response.text) {
-        const candidateParsed = parseAndRepairJson(response.text);
-        if (candidateParsed && typeof candidateParsed === 'object') {
-          const listaColabs =
-            candidateParsed.colaboradoresEscala ||
-            candidateParsed.colaboradores ||
-            candidateParsed.funcionarios ||
-            candidateParsed.linhas ||
-            (Array.isArray(candidateParsed) ? candidateParsed : null);
-
-          if (Array.isArray(listaColabs) || Array.isArray(candidateParsed.itensEscala)) {
-            if (Array.isArray(listaColabs) && !candidateParsed.colaboradoresEscala) {
-              candidateParsed.colaboradoresEscala = listaColabs;
-            }
-            parsed = candidateParsed;
-            break;
-          }
-        }
-      }
-    } catch (err: any) {
-      ultimoErro = err;
-    }
-  }
-
-  if (!parsed) {
-    throw ultimoErro || new Error('Não foi possível obter resposta estruturada do modelo de visão.');
-  }
-
-  return estruturarRespostaEscalaOcr(parsed, payload, 'Google Gemini 3.8 Flash Vision');
-}
 
 /**
  * Normaliza e estrutura a resposta extraída do modelo de IA (Google Gemini)
@@ -1302,13 +1135,15 @@ export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayloa
 
   const endpoints =
     payload.motor === 'deepseek'
-      ? ['/api/deepseek/analyze-schedule', '/api/analyze-schedule-image', '/api/gemini/escala-ocr']
-      : ['/api/analyze-schedule-image', '/api/deepseek/analyze-schedule', '/api/gemini/escala-ocr'];
+      ? ['/api/deepseek/analyze-schedule', '/api/gemini/escala-ocr', '/api/analyze-schedule-image']
+      : payload.motor === 'openrouter'
+      ? ['/api/analyze-schedule-image', '/api/gemini/escala-ocr']
+      : ['/api/gemini/escala-ocr', '/api/analyze-schedule-image'];
 
   for (const endpoint of endpoints) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 35000);
+      const timer = setTimeout(() => controller.abort(), 45000);
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1317,8 +1152,8 @@ export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayloa
           imageBase64: optimizedPayload.imageBase64,
           mimeType: optimizedPayload.mimeType || 'image/jpeg',
           mesAnoReferencia: optimizedPayload.mesAnoReferencia,
-          engine: payload.motor || 'deepseek',
-          provider: payload.motor || 'deepseek',
+          engine: payload.motor || 'gemini',
+          provider: payload.motor || 'gemini',
         }),
         signal: controller.signal,
       });

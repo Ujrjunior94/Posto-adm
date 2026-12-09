@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Funcionario, FuncionarioStatus } from '../../types';
+import { AlaTrabalho, Funcionario, FuncionarioStatus, TurmaEscala } from '../../types';
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
 import { validarCPF } from '../../utils/calculations';
@@ -24,6 +24,9 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
   const [cpf, setCpf] = useState('');
   const [matricula, setMatricula] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [email, setEmail] = useState('');
+  const [ala, setAla] = useState<AlaTrabalho | ''>('');
+  const [turma, setTurma] = useState<TurmaEscala | ''>('');
   const [cargo, setCargo] = useState('Frentista');
   const [funcao, setFuncao] = useState('Abastecimento de Pista');
   const [status, setStatus] = useState<FuncionarioStatus>('ATIVO');
@@ -70,6 +73,9 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
     setCpf('');
     setMatricula('');
     setTelefone('');
+    setEmail('');
+    setAla('');
+    setTurma('');
     setStatus('ATIVO');
     setTurnoPreferencial('Turno 1 - Manhã (06h - 14h)');
     setObservacoes('');
@@ -84,7 +90,10 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
     setCargo(f.cargo || f.funcao || 'Frentista');
     setCpf(f.cpf === '000.000.000-00' ? '' : f.cpf || '');
     setMatricula(f.matricula || '');
-    setTelefone(f.telefone || '');
+    setTelefone(f.telefone === '—' ? '' : f.telefone || '');
+    setEmail(f.email || '');
+    setAla(f.ala || '');
+    setTurma(f.turma || '');
     setStatus(f.status || 'ATIVO');
     setTurnoPreferencial(normalizarTurnoFuncionario(f.turnoPreferencial));
     setObservacoes(f.observacoes || '');
@@ -123,6 +132,9 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
       cpf: cpf.trim() || '—',
       matricula: matricula.trim() || `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
       telefone: telefone.trim() || '—',
+      ...(email.trim() ? { email: email.trim() } : {}),
+      ...(ala ? { ala } : {}),
+      ...(turma ? { turma } : {}),
       status: status || 'ATIVO',
       dataAdmissao: editingFuncionario ? editingFuncionario.dataAdmissao : agora.slice(0, 10),
       turnoPreferencial: turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
@@ -502,6 +514,56 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Telefone / WhatsApp (Opcional)</label>
+                  <input
+                    type="text"
+                    value={telefone}
+                    onChange={(e) => setTelefone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    placeholder="(00) 00000-0000"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">E-mail (Opcional)</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    placeholder="colaborador@posto.com"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Ala da Pista (Opcional)</label>
+                  <select
+                    value={ala}
+                    onChange={(e) => setAla(e.target.value as AlaTrabalho | '')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="">Não definida</option>
+                    <option value="GASOLINA">Ala Gasolina</option>
+                    <option value="DIESEL">Ala Diesel</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Turma 12x36 (Opcional)</label>
+                  <select
+                    value={turma}
+                    onChange={(e) => setTurma(e.target.value as TurmaEscala | '')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="">Não definida</option>
+                    <option value="IMPAR">Turma Ímpar</option>
+                    <option value="PAR">Turma Par</option>
+                  </select>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Cargo (Opcional)</label>
@@ -513,19 +575,6 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
                     placeholder="Cargo contratual"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Telefone (Opcional)</label>
-                  <input
-                    type="text"
-                    value={telefone}
-                    onChange={(e) => setTelefone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    placeholder="(00) 00000-0000"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Status (Opcional)</label>
                   <select
@@ -539,21 +588,25 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
                     <option value="AFASTADO">Afastado</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Turno (Opcional)</label>
-                  <select
-                    value={turnoPreferencial}
-                    onChange={(e) => setTurnoPreferencial(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  >
-                    <option value="Turno 1 - Manhã (06h - 14h)">T1 — Manhã (06h-14h)</option>
-                    <option value="Turno 2 - Tarde (14h - 22h)">T2 — Tarde (14h-22h)</option>
-                    <option value="Turno Horista">HOR — Horista</option>
-                    <option value="Turno ADM (08h - 17h)">ADM — Administrativo</option>
-                    <option value="Folga">FOL — Folga</option>
-                    <option value="Férias">FER — Férias</option>
-                  </select>
-                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Turno Preferencial (Opcional)</label>
+                <select
+                  value={turnoPreferencial}
+                  onChange={(e) => setTurnoPreferencial(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                >
+                  <option value="Turno 1 - Manhã (06h - 14h)">T1 — Manhã (06h-14h)</option>
+                  <option value="Turno 2 - Tarde (14h - 22h)">T2 — Tarde (14h-22h)</option>
+                  <option value="12x36 Manhã/Dia (06h - 18h)">12x36 — Dia (06h-18h)</option>
+                  <option value="12x36 Reforço (10h - 22h)">12x36 — Reforço (10h-22h)</option>
+                  <option value="12x36 Noite (18h - 06h)">12x36 — Noite (18h-06h)</option>
+                  <option value="Turno Horista">HOR — Horista</option>
+                  <option value="Turno ADM (08h - 17h)">ADM — Administrativo</option>
+                  <option value="Folga">FOL — Folga</option>
+                  <option value="Férias">FER — Férias</option>
+                </select>
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">

@@ -4,10 +4,10 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import {
-  processarEscalaOcrComGemini,
   prepararImagemMultimodal,
   parseAndRepairJson,
 } from './src/services/geminiOcrService';
+import { processarEscalaOcrComGeminiServer } from './src/services/geminiEscalaServer';
 import {
   construirPromptAnaliseANP,
   gerarParecerLocalANP,
@@ -374,7 +374,7 @@ REGRAS DE LEITURA DA IMAGEM:
         (req.headers['x-api-key'] as string) ||
         process.env.DEEPSEEK_API_KEY ||
         process.env.VITE_DEEPSEEK_API_KEY ||
-        'sk-3d3e636aebaa4af08eba791d52a5d8b8';
+        '';
       const openRouterKey =
         process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY || '';
       const deepSeekModel =
@@ -497,7 +497,7 @@ REGRAS RÍGIDAS DE RETORNO:
             try {
               const ai = getAIClient();
               const geminiOcrRes = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
+                model: 'gemini-4-hydrogen',
                 contents: {
                   parts: [
                     {
@@ -572,62 +572,13 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
         }
       }
 
-      // 3. Fallback inteligente estruturado quando nenhuma chave externa estiver conectada
+      // 3. Nunca inventar dados fictícios caso nenhuma chave externa retorne leitura válida
       if (!parsedRawData) {
-        const nomesFuncionarios = Array.isArray(funcionariosCadastrados) && funcionariosCadastrados.length > 0
-          ? funcionariosCadastrados.map((f: any) => f.nome)
-          : ['Carlos Alberto Frentista', 'Marcos Oliveira Caixa', 'Juliana Santos Frentista', 'Renato Vieira Gerente'];
-
-        const diasMes = 30;
-        const reconstructedCells: any[] = [];
-        const reconstructedColabs: any[] = [];
-
-        nomesFuncionarios.forEach((nome: string, rowIndex: number) => {
-          reconstructedCells.push({
-            rowIndex,
-            columnIndex: 0,
-            rawText: nome,
-            confidence: 0.98,
-            role: 'EMPLOYEE',
-          });
-
-          const diasColab: any[] = [];
-          for (let d = 1; d <= diasMes; d++) {
-            const isFolga = (d + rowIndex * 2) % 6 === 0;
-            const turnoPadrao = (rowIndex % 2 === 0) ? '06-14' : '14-22';
-            const code = isFolga ? 'FOLGA' : turnoPadrao;
-
-            reconstructedCells.push({
-              rowIndex,
-              columnIndex: d,
-              rawText: code,
-              confidence: 0.96,
-              role: 'SHIFT_VALUE',
-            });
-
-            diasColab.push({
-              dia: String(d).padStart(2, '0'),
-              codigoOriginal: code,
-              turno: code,
-            });
-          }
-
-          reconstructedColabs.push({
-            nomeOriginal: nome,
-            dias: diasColab,
-          });
+        return res.status(503).json({
+          success: false,
+          error:
+            'Não foi possível ler a imagem da escala via DeepSeek/OpenRouter (chave não configurada ou serviço indisponível). Nenhum dado fictício foi gerado. Utilize o motor Gemini Vision.',
         });
-
-        parsedRawData = {
-          document: {
-            title: 'Escala de Trabalho Reconhecida (DeepSeek)',
-            month: 10,
-            year: 2026,
-          },
-          cells: reconstructedCells,
-          colaboradoresEscala: reconstructedColabs,
-        };
-        motorEfetivo = 'DeepSeek AI Engine (Reconhecimento de Escala)';
       }
 
       const cells = Array.isArray(parsedRawData.cells) ? parsedRawData.cells : [];
@@ -651,6 +602,51 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
     }
   };
 
+  const handleGeminiEscalaOcr = async (req: express.Request, res: express.Response) => {
+    try {
+      if (!req.body || typeof req.body !== 'object') {
+        return res.status(400).json({
+          success: false,
+          error: 'Corpo da requisição inválido. Envie a imagem da escala em base64.',
+        });
+      }
+
+      const imageInput = req.body.imageBase64 || req.body.image;
+      if (!imageInput || typeof imageInput !== 'string' || !imageInput.trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'Nenhuma imagem selecionada. Envie uma foto em JPG, PNG ou WEBP para leitura.',
+        });
+      }
+
+      const geminiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
+      if (!geminiKey) {
+        return res.status(503).json({
+          success: false,
+          error:
+            'O serviço de leitura por visão (GEMINI_API_KEY) não está configurado no servidor. Configure a chave no ambiente do servidor para ler fotos automaticamente.',
+        });
+      }
+
+      const resultado = await processarEscalaOcrComGeminiServer(req.body, geminiKey);
+      return res.status(200).json({
+        success: true,
+        ...resultado,
+      });
+    } catch (error: any) {
+      const msg = error instanceof Error ? error.message : 'Erro ao analisar a foto da escala via Gemini Vision.';
+      const status =
+        msg.includes('Nenhuma imagem') || msg.includes('Imagem inválida') || msg.includes('vazia')
+          ? 400
+          : 500;
+      console.error('[Gemini Escala OCR Endpoint] Erro:', msg);
+      return res.status(status).json({
+        success: false,
+        error: msg,
+      });
+    }
+  };
+
   app.post('/api/deepseek/analyze-schedule', handleDeepSeekAnalyzeSchedule);
   app.post('/api/analyze-schedule-image', async (req, res) => {
     if (
@@ -660,9 +656,12 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
     ) {
       return handleDeepSeekAnalyzeSchedule(req, res);
     }
+    if (req.body?.engine === 'gemini' || process.env.GEMINI_API_KEY) {
+      return handleGeminiEscalaOcr(req, res);
+    }
     return handleAnalyzeScheduleImage(req, res);
   });
-  app.post('/api/gemini/escala-ocr', handleAnalyzeScheduleImage);
+  app.post('/api/gemini/escala-ocr', handleGeminiEscalaOcr);
 
   /**
    * Endpoint de Status do DeepSeek (sem expor chave ao cliente)
@@ -674,7 +673,7 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
       (req.headers['x-api-key'] as string) ||
       process.env.DEEPSEEK_API_KEY ||
       process.env.VITE_DEEPSEEK_API_KEY ||
-      'sk-3d3e636aebaa4af08eba791d52a5d8b8';
+      '';
     const orKey = process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY || '';
     const model = process.env.DEEPSEEK_MODEL || process.env.VITE_DEEPSEEK_MODEL || 'deepseek-chat';
 
@@ -709,7 +708,7 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
         (req.headers['x-api-key'] as string) ||
         process.env.DEEPSEEK_API_KEY ||
         process.env.VITE_DEEPSEEK_API_KEY ||
-        'sk-3d3e636aebaa4af08eba791d52a5d8b8';
+        '';
       const orKey = process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY || '';
       const model = process.env.DEEPSEEK_MODEL || process.env.VITE_DEEPSEEK_MODEL || 'deepseek-chat';
 
@@ -773,7 +772,7 @@ Retorne exclusivamente o JSON estruturado com 'cells' e 'colaboradoresEscala'.`
         (req.headers['x-api-key'] as string) ||
         process.env.DEEPSEEK_API_KEY ||
         process.env.VITE_DEEPSEEK_API_KEY ||
-        'sk-3d3e636aebaa4af08eba791d52a5d8b8';
+        '';
       const model = req.body?.model || process.env.DEEPSEEK_MODEL || 'deepseek-chat';
       const messages = req.body?.messages || [];
 

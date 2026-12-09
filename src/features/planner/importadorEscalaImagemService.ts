@@ -1,4 +1,4 @@
-import { Funcionario, Escala, EscalaStatus } from '../../types';
+import { AlaTrabalho, Escala, EscalaStatus, Funcionario, TurmaEscala } from '../../types';
 import { PostoSubcollectionRepository } from '../../repositories/firestoreRepository';
 
 export interface TurnoCadastrado {
@@ -59,6 +59,30 @@ export const TURNOS_PADRAO_POSTO: TurnoCadastrado[] = [
     fim: '00:00',
     corBadge: 'bg-orange-100 text-orange-900 border-orange-300',
   },
+  {
+    id: '12x36 Manhã/Dia (06h - 18h)',
+    sigla: 'PLT-06',
+    nomeCurto: '12x36 (06h - 18h)',
+    inicio: '06:00',
+    fim: '18:00',
+    corBadge: 'bg-cyan-100 text-cyan-900 border-cyan-300',
+  },
+  {
+    id: '12x36 Reforço (10h - 22h)',
+    sigla: 'PLT-10',
+    nomeCurto: '12x36 (10h - 22h)',
+    inicio: '10:00',
+    fim: '22:00',
+    corBadge: 'bg-violet-100 text-violet-900 border-violet-300',
+  },
+  {
+    id: '12x36 Noite (18h - 06h)',
+    sigla: 'PLT-18',
+    nomeCurto: '12x36 (18h - 06h)',
+    inicio: '18:00',
+    fim: '06:00',
+    corBadge: 'bg-slate-800 text-white border-slate-700',
+  },
 ];
 
 export type StatusValidacao = 'CONFIRMADO' | 'REVISAO' | 'NAO_IDENTIFICADO';
@@ -93,7 +117,37 @@ export interface RespostaBrutaIA {
     role?: 'HEADER' | 'EMPLOYEE' | 'DAY_NUMBER' | 'SHIFT_VALUE';
   }>;
   rawLines?: string[];
+  qualidade?: {
+    ilegivel?: boolean;
+    qualidadeImagem?: 'BOA' | 'MEDIA' | 'BAIXA' | 'ILEGIVEL';
+    orientacaoDetectada?: 0 | 90 | 180 | 270;
+    motivoIlegibilidade?: string | null;
+    orientacaoNovaFoto?: string;
+    dicasMelhoriaFoto?: string[];
+    confiancaGeral?: number;
+  };
+  registrosExtraidos?: Array<{
+    nomeFuncionario?: string | null;
+    nomeOriginal?: string | null;
+    dia: number | string | null;
+    data?: string | null;
+    horarioInicio?: string | null;
+    horarioFim?: string | null;
+    turnoTexto?: string | null;
+    rawShiftText?: string | null;
+    isFolga?: boolean;
+    turma?: 'IMPAR' | 'PAR' | null;
+    ala?: 'GASOLINA' | 'DIESEL' | null;
+    confiancaNome?: number;
+    confiancaDia?: number;
+    confiancaHorario?: number;
+    confiancaTurma?: number;
+    confiancaAla?: number;
+    confiancaGeral?: number;
+  }>;
 }
+
+export type CampoIncertoRevisao = 'nome' | 'dia' | 'horario' | 'turma' | 'ala';
 
 export interface RegistroImportadoReconhecido {
   id: string; // id temporário da linha na tela de revisão
@@ -114,6 +168,14 @@ export interface RegistroImportadoReconhecido {
   horarioInicio: string;
   horarioFim: string;
   isCustomManual?: boolean;
+  turma?: TurmaEscala | null;
+  ala?: AlaTrabalho | null;
+  confiancaNome?: number;
+  confiancaDia?: number;
+  confiancaHorario?: number;
+  confiancaTurma?: number;
+  confiancaAla?: number;
+  camposIncertos?: CampoIncertoRevisao[];
 }
 
 export interface ResultadoImportacaoEscala {
@@ -126,6 +188,12 @@ export interface ResultadoImportacaoEscala {
   totalRevisao: number;
   totalNaoIdentificados: number;
   totalProntosParaImportar: number;
+  qualidade?: {
+    ilegivel: boolean;
+    motivoIlegibilidade?: string;
+    orientacaoNovaFoto?: string;
+    confiancaGeral?: number;
+  };
 }
 
 export interface SnapshotImportacao {
@@ -460,7 +528,13 @@ export function resolveShift(
   }
 
   if ((norm.includes('22') && norm.includes('06')) || (norm.includes('22') && norm.includes('6'))) {
-    const t3 = shifts.find((t) => t.sigla === 'T3') || shifts[2];
+    const t3 = shifts.find((t) => t.sigla === 'T3') || {
+      id: 'Turno 3 - Noite (22h - 06h)',
+      sigla: 'T3',
+      nomeCurto: 'Turno 3 (Noite)',
+      inicio: '22:00',
+      fim: '06:00',
+    };
     return {
       status: 'MATCH',
       shiftId: t3.id,
@@ -496,7 +570,13 @@ export function resolveShift(
   }
 
   if (norm.includes('hor') || norm.includes('horista') || (norm.includes('08') && norm.includes('14'))) {
-    const th = shifts.find((t) => t.sigla === 'HOR') || shifts[3];
+    const th = shifts.find((t) => t.sigla === 'HOR') || {
+      id: 'Turno Horista',
+      sigla: 'HOR',
+      nomeCurto: 'Turno Horista',
+      inicio: '08:00',
+      fim: '14:00',
+    };
     return {
       status: 'MATCH',
       shiftId: th.id,
@@ -511,7 +591,13 @@ export function resolveShift(
   }
 
   if (norm.includes('12x36') || norm.includes('plantao') || norm.includes('plt')) {
-    const tp = shifts.find((t) => t.sigla === 'PLT') || shifts[4];
+    const tp = shifts.find((t) => t.sigla === 'PLT' || t.sigla === 'PLT-06') || {
+      id: '12x36 Manhã/Dia (06h - 18h)',
+      sigla: 'PLT-06',
+      nomeCurto: '12x36 (06h - 18h)',
+      inicio: '06:00',
+      fim: '18:00',
+    };
     return {
       status: 'MATCH',
       shiftId: tp.id,
@@ -593,16 +679,19 @@ export function validateRecord(
   // Se o usuário selecionou manualmente um funcionário cadastrado pelo ID
   let finalEmployeeId: string | null = null;
   let finalEmployeeName = rec.employeeName || rec.rawEmployeeText || 'Não identificado';
+  let matchedEmployee: Funcionario | null = null;
 
   if (rec.employeeId) {
     const byId = employees.find((e) => e.id === rec.employeeId);
     if (byId) {
       finalEmployeeId = byId.id;
       finalEmployeeName = byId.nome;
+      matchedEmployee = byId;
     }
   } else if (empRes.status === 'MATCH' && empRes.employee) {
     finalEmployeeId = empRes.employee.id;
     finalEmployeeName = empRes.employee.nome;
+    matchedEmployee = empRes.employee;
   }
 
   // Se o usuário selecionou manualmente um turno cadastrado pelo ID
@@ -610,34 +699,48 @@ export function validateRecord(
   let finalShiftName = rec.shiftName || rec.rawShiftText || 'Não identificado';
   let finalShiftSigla = '—';
   let isFolga = false;
-  let horarioInicio = '00:00';
-  let horarioFim = '00:00';
+  let horarioInicio = rec.horarioInicio || '00:00';
+  let horarioFim = rec.horarioFim || '00:00';
 
   if (rec.shiftId === 'FOLGA' || rec.isFolga) {
     finalShiftId = 'FOLGA';
     finalShiftName = 'Folga';
     finalShiftSigla = 'S';
     isFolga = true;
+    horarioInicio = '00:00';
+    horarioFim = '00:00';
   } else if (rec.shiftId === 'FERIAS') {
     finalShiftId = 'FERIAS';
     finalShiftName = 'Férias';
     finalShiftSigla = 'FE';
+    horarioInicio = '00:00';
+    horarioFim = '00:00';
   } else if (rec.shiftId === 'ATESTADO') {
     finalShiftId = 'ATESTADO';
     finalShiftName = 'Atestado';
     finalShiftSigla = 'AT';
+    horarioInicio = '00:00';
+    horarioFim = '00:00';
   } else if (rec.shiftId === 'AUSENTE') {
     finalShiftId = 'AUSENTE';
     finalShiftName = 'Falta';
     finalShiftSigla = 'FA';
+    horarioInicio = '00:00';
+    horarioFim = '00:00';
+  } else if (rec.shiftId === 'CUSTOM' && rec.horarioInicio && rec.horarioFim) {
+    finalShiftId = 'CUSTOM';
+    finalShiftName = rec.shiftName || `Turno (${rec.horarioInicio} - ${rec.horarioFim})`;
+    finalShiftSigla = 'CUST';
+    horarioInicio = rec.horarioInicio;
+    horarioFim = rec.horarioFim;
   } else if (rec.shiftId) {
     const byShiftId = shifts.find((s) => s.id === rec.shiftId);
     if (byShiftId) {
       finalShiftId = byShiftId.id;
       finalShiftName = byShiftId.nomeCurto;
       finalShiftSigla = byShiftId.sigla;
-      horarioInicio = byShiftId.inicio;
-      horarioFim = byShiftId.fim;
+      horarioInicio = rec.isCustomManual && rec.horarioInicio ? rec.horarioInicio : byShiftId.inicio;
+      horarioFim = rec.isCustomManual && rec.horarioFim ? rec.horarioFim : byShiftId.fim;
     }
   } else if (shiftRes.status === 'MATCH') {
     finalShiftId = shiftRes.shiftId;
@@ -646,7 +749,65 @@ export function validateRecord(
     isFolga = shiftRes.isFolga;
     horarioInicio = shiftRes.horarioInicio;
     horarioFim = shiftRes.horarioFim;
+  } else if (
+    rec.isCustomManual &&
+    rec.horarioInicio &&
+    rec.horarioFim &&
+    rec.horarioInicio !== '00:00' &&
+    rec.horarioFim !== '00:00'
+  ) {
+    finalShiftId = 'CUSTOM';
+    finalShiftName = rec.shiftName || `Turno (${rec.horarioInicio} - ${rec.horarioFim})`;
+    finalShiftSigla = 'CUST';
+    horarioInicio = rec.horarioInicio;
+    horarioFim = rec.horarioFim;
+  } else if (
+    !rec.shiftId &&
+    rec.horarioInicio &&
+    rec.horarioFim &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(rec.horarioInicio) &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(rec.horarioFim) &&
+    rec.horarioInicio !== rec.horarioFim &&
+    !(rec.horarioInicio === '00:00' && rec.horarioFim === '00:00')
+  ) {
+    finalShiftId = 'CUSTOM';
+    finalShiftName = `Horário lido (${rec.horarioInicio} - ${rec.horarioFim})`;
+    finalShiftSigla = 'CUST';
+    horarioInicio = rec.horarioInicio;
+    horarioFim = rec.horarioFim;
   }
+
+  // Conciliação de turma e ala com fallback do cadastro quando não lido na foto
+  const finalTurma: TurmaEscala | null = rec.turma ?? matchedEmployee?.turma ?? null;
+  const finalAla: AlaTrabalho | null = rec.ala ?? matchedEmployee?.ala ?? null;
+
+  const confiancaNome =
+    rec.confiancaNome ??
+    (finalEmployeeId ? (rec.employeeId ? 0.98 : empRes.confidence) : 0.2);
+  const confiancaDia = rec.confiancaDia ?? (dayRes.valid ? 0.95 : 0.2);
+  const confiancaHorario =
+    rec.confiancaHorario ??
+    (finalShiftId
+      ? rec.shiftId || rec.isCustomManual
+        ? 0.96
+        : finalShiftId === 'CUSTOM'
+        ? 0.65
+        : shiftRes.confidence || 0.9
+      : 0.2);
+  const confiancaTurma = rec.confiancaTurma ?? (finalTurma ? 0.85 : 0.3);
+  const confiancaAla = rec.confiancaAla ?? (finalAla ? 0.85 : 0.3);
+
+  const camposIncertos: CampoIncertoRevisao[] = [];
+  if (!finalEmployeeId || confiancaNome < 0.78) camposIncertos.push('nome');
+  if (!dayRes.valid || confiancaDia < 0.78) camposIncertos.push('dia');
+  if (
+    !finalShiftId ||
+    (!isFolga && (confiancaHorario < 0.78 || (finalShiftId === 'CUSTOM' && !rec.shiftId && !rec.isCustomManual)))
+  ) {
+    camposIncertos.push('horario');
+  }
+  if (rec.confiancaTurma !== undefined && rec.confiancaTurma < 0.75) camposIncertos.push('turma');
+  if (rec.confiancaAla !== undefined && rec.confiancaAla < 0.75) camposIncertos.push('ala');
 
   // Determinar Status Final
   let status: StatusValidacao = 'CONFIRMADO';
@@ -671,6 +832,11 @@ export function validateRecord(
     status = 'REVISAO';
   }
 
+  if (status === 'CONFIRMADO' && camposIncertos.length > 0) {
+    status = 'REVISAO';
+    obsList.push('Campos com baixa confiança na leitura da foto — verificar antes de confirmar.');
+  }
+
   return {
     id: rec.id || `rec-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
     rowIndex: rec.rowIndex ?? 0,
@@ -690,6 +856,14 @@ export function validateRecord(
     horarioInicio,
     horarioFim,
     isCustomManual: rec.isCustomManual,
+    turma: finalTurma,
+    ala: finalAla,
+    confiancaNome,
+    confiancaDia,
+    confiancaHorario,
+    confiancaTurma,
+    confiancaAla,
+    camposIncertos,
   };
 }
 
@@ -706,8 +880,55 @@ export function processarLeituraBrutaParaValidacao(
   const totalDaysInMonth = new Date(year, month, 0).getDate();
   const recordsValidados: RegistroImportadoReconhecido[] = [];
 
-  // Se a IA enviou a grade estruturada em linhas e colunas (Grid)
-  if (respostaIA?.grid?.rows && Array.isArray(respostaIA.grid.rows)) {
+  // Se a IA enviou registrosExtraidos (Gemini Vision estruturado com confiança por campo, ala e turma)
+  if (Array.isArray(respostaIA?.registrosExtraidos) && respostaIA.registrosExtraidos.length > 0) {
+    respostaIA.registrosExtraidos.forEach((item: any, idx: number) => {
+      const rawNome = String(item.nomeOriginal ?? item.nomeFuncionario ?? '').trim();
+      const rawHorarioText = item.isFolga
+        ? 'FOLGA'
+        : String(
+            item.rawShiftText ??
+              item.turnoTexto ??
+              (item.horarioInicio && item.horarioFim ? `${item.horarioInicio}-${item.horarioFim}` : '')
+          ).trim();
+
+      let parsedDia: number | string | undefined;
+      if (typeof item.dia === 'number' && !isNaN(item.dia)) {
+        parsedDia = item.dia;
+      } else if (typeof item.dia === 'string' && /^\d{1,2}$/.test(item.dia.trim())) {
+        parsedDia = parseInt(item.dia.trim(), 10);
+      } else if (typeof item.data === 'string' && /^\d{4}-\d{2}-(\d{2})$/.test(item.data.trim())) {
+        parsedDia = parseInt(item.data.trim().slice(8, 10), 10);
+      }
+
+      const partialRec: Partial<RegistroImportadoReconhecido> = {
+        id: `ext-${idx}-${parsedDia ?? 'x'}`,
+        rowIndex: idx,
+        columnIndex: typeof parsedDia === 'number' ? parsedDia : 0,
+        rawEmployeeText: rawNome,
+        rawShiftText: rawHorarioText,
+        day: parsedDia as any,
+        isFolga: Boolean(item.isFolga),
+        horarioInicio: item.horarioInicio || undefined,
+        horarioFim: item.horarioFim || undefined,
+        turma: item.turma === 'IMPAR' || item.turma === 'PAR' ? item.turma : null,
+        ala: item.ala === 'GASOLINA' || item.ala === 'DIESEL' ? item.ala : null,
+        confiancaNome: typeof item.confiancaNome === 'number' ? item.confiancaNome : undefined,
+        confiancaDia: typeof item.confiancaDia === 'number' ? item.confiancaDia : undefined,
+        confiancaHorario: typeof item.confiancaHorario === 'number' ? item.confiancaHorario : undefined,
+        confiancaTurma: typeof item.confiancaTurma === 'number' ? item.confiancaTurma : undefined,
+        confiancaAla: typeof item.confiancaAla === 'number' ? item.confiancaAla : undefined,
+        confidence:
+          typeof item.confiancaGeral === 'number'
+            ? item.confiancaGeral
+            : typeof item.confiancaHorario === 'number' && typeof item.confiancaNome === 'number'
+            ? (item.confiancaNome + item.confiancaHorario) / 2
+            : 0.9,
+      };
+      const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+      recordsValidados.push(validado);
+    });
+  } else if (respostaIA?.grid?.rows && Array.isArray(respostaIA.grid.rows)) {
     const headers = Array.isArray(respostaIA.grid.headers) ? respostaIA.grid.headers : [];
 
     respostaIA.grid.rows.forEach((row: any, rIdx: number) => {
@@ -727,6 +948,8 @@ export function processarLeituraBrutaParaValidacao(
           rawShiftText: rawShift,
           day: dayNum,
           confidence: dCell.confidence || 0.9,
+          confiancaNome: row.employeeCell?.confidence,
+          confiancaHorario: dCell.confidence,
         };
 
         const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
@@ -735,8 +958,7 @@ export function processarLeituraBrutaParaValidacao(
     });
   } else if (respostaIA?.cells && Array.isArray(respostaIA.cells)) {
     // Se a IA enviou a lista linear de células com rowIndex e columnIndex
-    // Agrupa as células por rowIndex
-    const rowsMap = new Map<number, { employeeRaw: string; cells: any[] }>();
+    const rowsMap = new Map<number, { employeeRaw: string; empConf?: number; cells: any[] }>();
 
     respostaIA.cells.forEach((cell: any) => {
       const r = cell.rowIndex ?? 0;
@@ -746,6 +968,7 @@ export function processarLeituraBrutaParaValidacao(
       const entry = rowsMap.get(r)!;
       if (cell.columnIndex === 0 || cell.role === 'EMPLOYEE') {
         entry.employeeRaw = cell.rawText || '';
+        entry.empConf = typeof cell.confidence === 'number' ? cell.confidence : undefined;
       } else {
         entry.cells.push(cell);
       }
@@ -761,6 +984,8 @@ export function processarLeituraBrutaParaValidacao(
           rawShiftText: cCell.rawText || '',
           day: cCell.columnIndex ?? cIdx + 1,
           confidence: cCell.confidence || 0.85,
+          confiancaNome: entry.empConf,
+          confiancaHorario: cCell.confidence,
         };
         const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
         recordsValidados.push(validado);
@@ -784,6 +1009,8 @@ export function processarLeituraBrutaParaValidacao(
             rawShiftText: rawShift,
             day: dayNum,
             confidence: 0.9,
+            turma: colab.turma === 'IMPAR' || colab.turma === 'PAR' ? colab.turma : null,
+            ala: colab.ala === 'GASOLINA' || colab.ala === 'DIESEL' ? colab.ala : null,
           };
           const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
           recordsValidados.push(validado);
@@ -801,6 +1028,8 @@ export function processarLeituraBrutaParaValidacao(
             rawShiftText: ehFolga ? 'S' : turnoPadrao,
             day: d,
             confidence: 0.88,
+            turma: colab.turma === 'IMPAR' || colab.turma === 'PAR' ? colab.turma : null,
+            ala: colab.ala === 'GASOLINA' || colab.ala === 'DIESEL' ? colab.ala : null,
           };
           const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
           recordsValidados.push(validado);
@@ -825,6 +1054,19 @@ export function processarLeituraBrutaParaValidacao(
     totalRevisao,
     totalNaoIdentificados,
     totalProntosParaImportar,
+    qualidade: respostaIA?.qualidade
+      ? {
+          ilegivel: Boolean(respostaIA.qualidade.ilegivel),
+          motivoIlegibilidade: respostaIA.qualidade.motivoIlegibilidade || undefined,
+          orientacaoNovaFoto:
+            respostaIA.qualidade.orientacaoNovaFoto ||
+            (Array.isArray(respostaIA.qualidade.dicasMelhoriaFoto) &&
+            respostaIA.qualidade.dicasMelhoriaFoto.length > 0
+              ? respostaIA.qualidade.dicasMelhoriaFoto.join(' ')
+              : undefined),
+          confiancaGeral: respostaIA.qualidade.confiancaGeral,
+        }
+      : undefined,
   };
 }
 
@@ -902,7 +1144,11 @@ export async function desfazerUltimaImportacao(
     }
 
     // Limpar snapshot após desfazer com sucesso
-    localStorage.removeItem(STORAGE_SNAPSHOT_KEY);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_SNAPSHOT_KEY);
+    } else {
+      delete (globalThis as any)[STORAGE_SNAPSHOT_KEY];
+    }
 
     return {
       success: true,
