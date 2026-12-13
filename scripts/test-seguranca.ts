@@ -9,6 +9,11 @@
 
 import fs from 'fs';
 import path from 'path';
+import {
+  formatarIdentificadorExibicao,
+  normalizarUsuarioAcesso,
+  resolverIdentificadorAcesso,
+} from '../src/utils/authIdentifier';
 
 interface TestResult {
   suite: string;
@@ -215,6 +220,33 @@ function testarAutenticacaoECadastro() {
     'Tratamento de Contas Inativas e Perfil Inexistente',
     bloqueioInativo,
     'Contas com ativo == false ou sem perfil são desautorizadas com mensagem informativa de bloqueio.'
+  );
+
+  // 2.5 Cadastro e login sem dependência de e-mail + proteção anti-corrida e anti-escalonamento
+  const appContent = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+  const resolvedUser = resolverIdentificadorAcesso('Carlos Eduardo 01');
+  const resolvedEmailLegado = resolverIdentificadorAcesso('ubirajaraaux@gmail.com');
+  const displayLimpo = formatarIdentificadorExibicao('carlos.eduardo.01@acesso.meuposto.local');
+  const cadastroSemEmailUi =
+    appContent.includes('Usuário de Acesso (sem e-mail)') &&
+    !appContent.includes('E-mail de Acesso');
+  const travaCorridaCadastro =
+    authContent.includes('cadastroEmAndamentoRef') &&
+    authContent.includes('usaEmailProprio');
+  const semEmailValido =
+    resolvedUser.usuario === 'carlos.eduardo.01' &&
+    resolvedUser.usaEmailProprio === false &&
+    resolvedUser.emailPerfil === '' &&
+    resolvedEmailLegado.usaEmailProprio === true &&
+    displayLimpo === 'carlos.eduardo.01' &&
+    normalizarUsuarioAcesso('João_02') === 'joao_02';
+
+  assertTest(
+    'AuthContext',
+    'A-05',
+    'Cadastro de Acesso Independente de E-mail e Trava Anti-Corrida',
+    cadastroSemEmailUi && travaCorridaCadastro && semEmailValido,
+    'Cadastro aceita usuário simples sem e-mail, normaliza identificador, protege contra corrida no Firestore e mantém compatibilidade com login Google/e-mail legado.'
   );
 }
 

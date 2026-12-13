@@ -3,7 +3,8 @@ export type UserRole = 'MASTER' | 'GERENTE' | 'SUPERVISOR' | 'OPERADOR';
 export interface UserProfile {
   uid: string;
   nome: string;
-  email: string;
+  usuario?: string;
+  email?: string;
   role: UserRole;
   postoId: string;
   ativo: boolean;

@@ -66,7 +66,13 @@ import {
   ChevronUp,
   PanelLeftClose,
   PanelLeftOpen,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+import {
+  formatarIdentificadorExibicao,
+  normalizarUsuarioAcesso,
+} from './utils/authIdentifier';
 
 const repoFunc = new PostoSubcollectionRepository<Funcionario>('funcionarios');
 const repoEscalas = new PostoSubcollectionRepository<Escala>('escalas');
@@ -247,13 +253,15 @@ const MainApp: React.FC = () => {
   const [carregandoBicos, setCarregandoBicos] = useState(true);
   const [erroEstrutura, setErroEstrutura] = useState('');
 
-  // Estados da tela simplificada de Login e Cadastro de Acesso
+  // Estados da tela simplificada de Login e Cadastro de Acesso (sem depender de e-mail)
   const [modoAcesso, setModoAcesso] = useState<'LOGIN' | 'CADASTRO'>('LOGIN');
-  const [loginEmail, setLoginEmail] = useState('');
+  const [loginIdentificador, setLoginIdentificador] = useState('');
   const [loginSenha, setLoginSenha] = useState('');
+  const [mostrarLoginSenha, setMostrarLoginSenha] = useState(false);
   const [cadastroNome, setCadastroNome] = useState('');
-  const [cadastroEmail, setCadastroEmail] = useState('');
+  const [cadastroUsuario, setCadastroUsuario] = useState('');
   const [cadastroSenha, setCadastroSenha] = useState('');
+  const [mostrarCadastroSenha, setMostrarCadastroSenha] = useState(false);
   const [erroAuth, setErroAuth] = useState('');
   const [autenticando, setAutenticando] = useState(false);
 
@@ -484,14 +492,19 @@ const MainApp: React.FC = () => {
     );
   }
 
-  // Tela de Login Simplificada com Cadastro de Acesso Habilitado
+  // Tela de Login e Cadastro de Acesso sem dependência obrigatória de e-mail
   if (!userProfile) {
+    const usuarioNormalizadoPreview =
+      cadastroUsuario.trim() && !cadastroUsuario.includes('@')
+        ? normalizarUsuarioAcesso(cadastroUsuario)
+        : '';
+
     const handleSubmeterLogin = async (e: React.FormEvent) => {
       e.preventDefault();
       setErroAuth('');
       setAutenticando(true);
       try {
-        await signInWithCredentials(loginEmail, loginSenha);
+        await signInWithCredentials(loginIdentificador, loginSenha);
       } catch (err: unknown) {
         setErroAuth(err instanceof Error ? err.message : 'Erro ao entrar.');
       } finally {
@@ -506,7 +519,7 @@ const MainApp: React.FC = () => {
       try {
         await registerAccess({
           nome: cadastroNome,
-          email: cadastroEmail,
+          usuario: cadastroUsuario,
           senha: cadastroSenha,
         });
       } catch (err: unknown) {
@@ -543,7 +556,7 @@ const MainApp: React.FC = () => {
                 setModoAcesso('LOGIN');
                 setErroAuth('');
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
+              className={`min-h-[44px] py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
                 modoAcesso === 'LOGIN'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-white'
@@ -557,7 +570,7 @@ const MainApp: React.FC = () => {
                 setModoAcesso('CADASTRO');
                 setErroAuth('');
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
+              className={`min-h-[44px] py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
                 modoAcesso === 'CADASTRO'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-white'
@@ -570,17 +583,18 @@ const MainApp: React.FC = () => {
           {/* Alerta de Erro ou Bloqueio de Acesso */}
           {(erroAuth || authError) && (
             <div className="p-3.5 rounded-xl bg-red-950/70 border border-red-800 text-red-200 text-xs flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                 <span>{erroAuth || authError}</span>
               </div>
               {currentUser && (
                 <button
                   type="button"
                   onClick={() => signOut()}
-                  className="self-start text-[11px] underline text-red-300 hover:text-white cursor-pointer"
+                  className="self-start min-h-[36px] text-xs underline text-red-300 hover:text-white cursor-pointer"
                 >
-                  Encerrar sessão de {currentUser.email}
+                  Encerrar sessão de{' '}
+                  {formatarIdentificadorExibicao(currentUser.email, currentUser.displayName)}
                 </button>
               )}
             </div>
@@ -589,33 +603,47 @@ const MainApp: React.FC = () => {
           {modoAcesso === 'LOGIN' ? (
             <form onSubmit={handleSubmeterLogin} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Usuário ou E-mail
+                </label>
                 <input
-                  type="email"
+                  type="text"
                   required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="seu@email.com"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  autoComplete="username"
+                  value={loginIdentificador}
+                  onChange={(e) => setLoginIdentificador(e.target.value)}
+                  placeholder="Ex: carlos.silva ou seu@email.com"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Senha</label>
-                <input
-                  type="password"
-                  required
-                  value={loginSenha}
-                  onChange={(e) => setLoginSenha(e.target.value)}
-                  placeholder="Digite sua senha"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type={mostrarLoginSenha ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={loginSenha}
+                    onChange={(e) => setLoginSenha(e.target.value)}
+                    placeholder="Digite sua senha"
+                    className="flex-1 min-h-[44px] px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarLoginSenha((v) => !v)}
+                    aria-label={mostrarLoginSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-slate-950 border border-slate-800 rounded-xl text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {mostrarLoginSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <button
                 type="submit"
                 disabled={autenticando}
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
               >
                 {autenticando ? 'Entrando...' : 'Entrar no Sistema'}
               </button>
@@ -623,7 +651,7 @@ const MainApp: React.FC = () => {
               <button
                 type="button"
                 onClick={signInWithGoogle}
-                className="w-full py-2.5 px-4 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Entrar com Conta Google</span>
               </button>
@@ -631,50 +659,78 @@ const MainApp: React.FC = () => {
           ) : (
             <form onSubmit={handleSubmeterCadastro} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Nome Completo</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Nome Completo
+                </label>
                 <input
                   type="text"
                   required
                   value={cadastroNome}
                   onChange={(e) => setCadastroNome(e.target.value)}
                   placeholder="Ex: Carlos Eduardo"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail de Acesso</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Usuário de Acesso (sem e-mail)
+                </label>
                 <input
-                  type="email"
+                  type="text"
                   required
-                  value={cadastroEmail}
-                  onChange={(e) => setCadastroEmail(e.target.value)}
-                  placeholder="carlos@meuposto.com"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  autoComplete="username"
+                  value={cadastroUsuario}
+                  onChange={(e) => setCadastroUsuario(e.target.value)}
+                  placeholder="Ex: carlos.silva ou frentista01"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
                 />
+                {usuarioNormalizadoPreview && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Seu login será:{' '}
+                    <span className="font-mono font-semibold text-slate-200">
+                      {usuarioNormalizadoPreview}
+                    </span>
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Criar Senha</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={cadastroSenha}
-                  onChange={(e) => setCadastroSenha(e.target.value)}
-                  placeholder="Mín. 6 caracteres"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                />
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Criar Senha
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type={mostrarCadastroSenha ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={cadastroSenha}
+                    onChange={(e) => setCadastroSenha(e.target.value)}
+                    placeholder="Mín. 6 caracteres"
+                    className="flex-1 min-h-[44px] px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarCadastroSenha((v) => !v)}
+                    aria-label={mostrarCadastroSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-slate-950 border border-slate-800 rounded-xl text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {mostrarCadastroSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <div className="p-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl text-[11px] text-slate-400">
-                <span>Cadastro protegido: Novos colaboradores ingressam com perfil operacional. Cargos de gerência e supervisão são validados e promovidos internamente.</span>
+                <span>
+                  Não precisa de e-mail: informe apenas um nome de usuário e senha. Novos acessos ingressam como Operador.
+                </span>
               </div>
 
               <button
                 type="submit"
                 disabled={autenticando}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
               >
                 {autenticando ? 'Cadastrando...' : 'Criar Acesso e Entrar'}
               </button>

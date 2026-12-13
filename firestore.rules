@@ -83,8 +83,8 @@ service cloud.firestore {
         && incoming().nome is string
         && incoming().nome.size() >= 2
         && incoming().nome.size() <= 150
-        && incoming().email is string
-        && incoming().email.size() <= 200
+        && (!('usuario' in incoming()) || (incoming().usuario is string && incoming().usuario.size() >= 3 && incoming().usuario.size() <= 80))
+        && (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 200))
         && incoming().postoId is string
         && incoming().postoId.size() <= 64
         && incoming().role is string
