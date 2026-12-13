@@ -42,12 +42,12 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+export function createFirestoreErrorInfo(
   error: unknown,
   operationType: OperationType,
   path: string | null
-) {
-  const errInfo: FirestoreErrorInfo = {
+): FirestoreErrorInfo {
+  return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
@@ -64,6 +64,47 @@ export function handleFirestoreError(
     operationType,
     path,
   };
+}
+
+export function isFirestorePermissionDenied(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const lower = `${code} ${msg}`.toLowerCase();
+  return (
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('insufficient permissions')
+  );
+}
+
+export function formatarErroFirestorePtBr(error: unknown, contexto?: string): string {
+  if (isFirestorePermissionDenied(error)) {
+    if (contexto === 'acessosPosto-leitura') {
+      return 'Sem permissão no Firestore para ler as credenciais deste posto (permission-denied). Isso ocorre quando as regras atualizadas de firestore.rules (coleção acessosPosto) ainda não foram implantadas no projeto Firebase ou quando o perfil atual não é de gerente/administrador ativo.';
+    }
+    if (contexto === 'acessosPosto-escrita') {
+      return 'Sem permissão no Firestore para salvar ou remover credenciais do posto (permission-denied). Confirme que seu perfil ativo é GERENTE/ADMINISTRADOR e que as regras atualizadas de firestore.rules já foram implantadas no Firebase.';
+    }
+    return 'Permissão insuficiente no Firestore para concluir esta operação. Verifique seu perfil de acesso e a implantação das regras de segurança.';
+  }
+
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('unavailable') || lower.includes('network') || lower.includes('offline')) {
+    return 'Não foi possível conectar ao servidor do Firestore. Verifique sua conexão e tente novamente.';
+  }
+  return 'Não foi possível concluir a operação no servidor. Tente novamente em instantes.';
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo = createFirestoreErrorInfo(error, operationType, path);
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
@@ -138,7 +179,11 @@ export async function registrarAuditoria(
     });
     await addDoc(colRef, payload);
   } catch (err) {
-    console.error('Falha ao gravar auditoria na nuvem:', err);
+    if (isFirestorePermissionDenied(err)) {
+      console.warn('Auditoria não gravada por permissão pendente no Firestore.');
+    } else {
+      console.warn('Falha ao gravar auditoria na nuvem:', err);
+    }
   }
 }
 
@@ -274,10 +319,25 @@ export class PostoSubcollectionRepository<T extends { id: string }> {
     }
   }
 
-  subscribe(postoId: string, onUpdate: (items: T[]) => void, ...constraints: QueryConstraint[]) {
+  subscribe(
+    postoId: string,
+    onUpdate: (items: T[]) => void,
+    onErrorOrConstraint?: ((err: unknown, info: FirestoreErrorInfo) => void) | QueryConstraint,
+    ...constraints: QueryConstraint[]
+  ) {
     const path = `postos/${postoId}/${this.subcollectionName}`;
     const col = this.getCollection(postoId);
-    const q = query(col, ...constraints);
+    const hasCallback = typeof onErrorOrConstraint === 'function';
+    const onError = hasCallback
+      ? (onErrorOrConstraint as (err: unknown, info: FirestoreErrorInfo) => void)
+      : undefined;
+    const queryConstraints = hasCallback
+      ? constraints
+      : onErrorOrConstraint
+      ? [onErrorOrConstraint as QueryConstraint, ...constraints]
+      : constraints;
+
+    const q = query(col, ...queryConstraints);
     return onSnapshot(
       q,
       (snap) => {
@@ -285,9 +345,81 @@ export class PostoSubcollectionRepository<T extends { id: string }> {
         onUpdate(items);
       },
       (err) => {
-        console.warn(`Erro no listener em nuvem da coleção ${this.subcollectionName}:`, err);
-        handleFirestoreError(err, OperationType.LIST, path);
+        const errInfo = createFirestoreErrorInfo(err, OperationType.LIST, path);
+        console.warn(`Listener em nuvem da coleção ${this.subcollectionName} indisponível:`, errInfo.error);
+        if (onError) {
+          onError(err, errInfo);
+        }
       }
     );
   }
 }
+
+export class PostoPerfilRepository {
+  async getById(
+    postoId: string,
+    options?: { silentOnPermissionDenied?: boolean }
+  ): Promise<import('../types').PostoPerfil | null> {
+    const path = `postos/${postoId}`;
+    try {
+      const dRef = doc(db, 'postos', postoId);
+      const snap = await getDoc(dRef);
+      if (!snap.exists()) return null;
+      return { id: snap.id, ...snap.data() } as import('../types').PostoPerfil;
+    } catch (err) {
+      if (options?.silentOnPermissionDenied && isFirestorePermissionDenied(err)) {
+        console.warn(`Perfil do posto (${path}) aguardando implantação de regras ou permissão.`);
+        return null;
+      }
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+
+  async listAll(): Promise<import('../types').PostoPerfil[]> {
+    try {
+      const snap = await getDocs(collection(db, 'postos'));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() } as import('../types').PostoPerfil));
+    } catch {
+      return [];
+    }
+  }
+
+  async save(perfil: import('../types').PostoPerfil): Promise<void> {
+    const path = `postos/${perfil.id}`;
+    try {
+      const dRef = doc(db, 'postos', perfil.id);
+      const payload = sanitizarParaFirestore({
+        ...perfil,
+        atualizadoEm: new Date().toISOString(),
+      });
+      await setDoc(dRef, payload, { merge: true });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
+  subscribe(
+    postoId: string,
+    onUpdate: (perfil: import('../types').PostoPerfil | null) => void,
+    onError?: (err: unknown, info: FirestoreErrorInfo) => void
+  ) {
+    const path = `postos/${postoId}`;
+    const dRef = doc(db, 'postos', postoId);
+    return onSnapshot(
+      dRef,
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+        } else {
+          onUpdate({ id: snap.id, ...snap.data() } as import('../types').PostoPerfil);
+        }
+      },
+      (err) => {
+        const errInfo = createFirestoreErrorInfo(err, OperationType.GET, path);
+        console.warn('Listener do perfil do posto aguardando criação ou permissão:', errInfo.error);
+        onError?.(err, errInfo);
+      }
+    );
+  }
+}
+

@@ -670,7 +670,7 @@ export const VendasDiariasCombustivelChart: React.FC<VendasDiariasCombustivelCha
 
       {/* 4. Canvas Gráfico Recharts de Linhas */}
       <div className="h-80 w-full pt-1">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={260}>
           <LineChart
             data={dadosGrafico}
             margin={{ top: 15, right: 15, left: 10, bottom: 5 }}

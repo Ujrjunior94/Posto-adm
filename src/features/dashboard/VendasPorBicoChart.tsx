@@ -503,7 +503,7 @@ export const VendasPorBicoChart: React.FC<VendasPorBicoChartProps> = ({
 
       {/* 4. Canvas Gráfico Recharts */}
       <div className="h-80 w-full pt-2">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={260}>
           {tipoGrafico === 'BAR_STACKED' ? (
             <BarChart data={dadosMensais} margin={{ top: 10, right: 10, left: 15, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />

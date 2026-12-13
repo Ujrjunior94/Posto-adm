@@ -151,6 +151,21 @@ function testarFirestoreRules() {
     !rAnonimo && !rSemPerfil && !rInativo && !rCrossTenant && rLegitimo,
     'Anônimo, sem perfil, inativo e cross-tenant barrados com sucesso. Operador legítimo autorizado.'
   );
+
+  // 1.7 Restrição estrita para credenciais/senhas do posto (acessosPosto)
+  const temRegraAcessosPosto =
+    rulesContent.includes('match /acessosPosto/{acessoId}') &&
+    rulesContent.includes('allow get: if isValidId(postoId) && isValidId(acessoId) && isManager();') &&
+    rulesContent.includes('allow list: if isValidId(postoId) && isManager();') &&
+    rulesContent.includes("subcollection != 'acessosPosto'");
+
+  assertTest(
+    'FirestoreRules',
+    'R-07',
+    'Proteção Estrita de Senhas do Posto (acessosPosto restrito a isManager)',
+    temRegraAcessosPosto,
+    'Subcoleção acessosPosto exige isManager() e é excluída do wildcard genérico de subcoleções.'
+  );
 }
 
 // =========================================================================

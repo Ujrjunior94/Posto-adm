@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Bico, Afericao, Tanque, Funcionario } from '../../types';
 import { formatarPrecoLitro, calcularPrecoEfetivoBico } from '../../utils/pricing';
 import { formatarMoeda } from '../../utils/calculations';
+import { obterCoresCombustivel } from '../../utils/fuelColors';
+import { bicoTemCombustivelDivergenteDoTanque } from '../../utils/postoConfigValidation';
 import {
   Gauge,
   CheckCircle2,
@@ -15,11 +17,14 @@ import {
   ShieldCheck,
   Fuel,
   Info,
-  Sparkles,
   History,
   Sliders,
   RefreshCw,
+  Database,
+  ArrowRight,
 } from 'lucide-react';
+
+export { obterCoresCombustivel };
 
 interface DiagramaBombaCombustivelProps {
   bicos: Bico[];
@@ -51,76 +56,10 @@ export interface DiagnosticoBico {
   diasDesdeUltima: number | null;
 }
 
-export function obterCoresCombustivel(produto: string) {
-  const p = produto.toLowerCase();
-  if (p.includes('aditivada')) {
-    return {
-      nomeCurto: 'GAS. ADITIVADA',
-      sigla: 'GA',
-      bgHeader: 'bg-sky-600',
-      bgSoft: 'bg-sky-50',
-      border: 'border-sky-200',
-      text: 'text-sky-800',
-      badge: 'bg-sky-100 text-sky-900 border-sky-300',
-      hoseColor: '#0284c7',
-      nozzleFill: '#0369a1',
-    };
-  }
-  if (p.includes('etanol') || p.includes('álcool')) {
-    return {
-      nomeCurto: 'ETANOL HIDR.',
-      sigla: 'ET',
-      bgHeader: 'bg-emerald-600',
-      bgSoft: 'bg-emerald-50',
-      border: 'border-emerald-200',
-      text: 'text-emerald-800',
-      badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-      hoseColor: '#059669',
-      nozzleFill: '#047857',
-    };
-  }
-  if (p.includes('s10') || p.includes('s-10')) {
-    return {
-      nomeCurto: 'DIESEL S10',
-      sigla: 'S10',
-      bgHeader: 'bg-amber-500',
-      bgSoft: 'bg-amber-50',
-      border: 'border-amber-200',
-      text: 'text-amber-900',
-      badge: 'bg-amber-100 text-amber-900 border-amber-300',
-      hoseColor: '#d97706',
-      nozzleFill: '#b45309',
-    };
-  }
-  if (p.includes('s500') || p.includes('s-500') || p.includes('diesel')) {
-    return {
-      nomeCurto: 'DIESEL S500',
-      sigla: 'S500',
-      bgHeader: 'bg-indigo-600',
-      bgSoft: 'bg-indigo-50',
-      border: 'border-indigo-200',
-      text: 'text-indigo-900',
-      badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
-      hoseColor: '#4f46e5',
-      nozzleFill: '#4338ca',
-    };
-  }
-  return {
-    nomeCurto: 'GAS. COMUM',
-    sigla: 'GC',
-    bgHeader: 'bg-rose-600',
-    bgSoft: 'bg-rose-50',
-    border: 'border-rose-200',
-    text: 'text-rose-900',
-    badge: 'bg-rose-100 text-rose-900 border-rose-300',
-    hoseColor: '#e11d48',
-    nozzleFill: '#be123c',
-  };
-}
-
 export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> = ({
   bicos,
   afericoes,
+  tanques,
   funcionarios,
   selectedBicoId,
   onSelectBico,
@@ -131,6 +70,12 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
 }) => {
   const [filtroBomba, setFiltroBomba] = useState<string>('TODAS');
   const [filtroStatusDiag, setFiltroStatusDiag] = useState<string>('TODOS');
+
+  const tanquesMap = useMemo(() => {
+    const map = new Map<string, Tanque>();
+    tanques.forEach((t) => map.set(t.id, t));
+    return map;
+  }, [tanques]);
 
   // Mapear diagnósticos completos de todos os bicos
   const diagnosticosMap = useMemo(() => {
@@ -313,16 +258,17 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
     const volVisor = diagVisor?.ultimaAfericao ? diagVisor.ultimaAfericao.volumeAferido : 20.0;
     const totalReaisVisor = volVisor * precoVisor;
 
-    // Montar os 3 slots do Lado A e 3 slots do Lado B para o desenho da bomba
-    const slotsA = [0, 1, 2].map((idx) => ladoA[idx] || null);
-    const slotsB = [0, 1, 2].map((idx) => ladoB[idx] || null);
+    // Montar slots do Lado A e Lado B dinamicamente (mínimo 3 para desenho simétrico)
+    const qtdSlots = Math.max(3, ladoA.length, ladoB.length);
+    const slotsA = Array.from({ length: qtdSlots }, (_, idx) => ladoA[idx] || null);
+    const slotsB = Array.from({ length: qtdSlots }, (_, idx) => ladoB[idx] || null);
 
     return (
       <div className="w-full max-w-[280px] mx-auto flex flex-col items-center select-none">
         {/* Testeira / Cabeçote Superior da Bomba */}
         <div className="w-[92%] bg-gradient-to-b from-amber-500 to-amber-600 text-slate-950 rounded-t-2xl border-2 border-b-0 border-slate-800 px-3 py-2 text-center shadow-md relative overflow-hidden">
-          <div className="text-[9px] font-mono font-extrabold uppercase tracking-widest text-amber-950/80">
-            BOMBA SÊXTUPLA • 6 BICOS (3A | 3B)
+          <div className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-amber-950/85">
+            {todosDestaBomba.length} BICOS ({ladoA.length}A · {ladoB.length}B)
           </div>
           <div className="text-xs font-black tracking-tight text-slate-950 truncate">
             {nomeBomba.split('(')[0].trim() || `BOMBA 0${indiceBomba + 1}`}
@@ -389,22 +335,22 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
           {/* Desenho SVG da Bomba com 3 Bicos e 3 Mangueiras de Cada Lado (Lado A = Esquerda, Lado B = Direita) */}
           <div className="mt-3 bg-slate-950/70 rounded-xl border border-slate-800 p-2">
             <div className="flex items-center justify-between text-[9px] font-mono font-bold text-slate-400 px-1 mb-1">
-              <span className="text-amber-400">◀ 3 BICOS LADO A</span>
-              <span className="text-slate-500">BLOCO HIDRÁULICO</span>
-              <span className="text-sky-400">3 BICOS LADO B ▶</span>
+              <span className="text-amber-400">◀ LADO A ({ladoA.length})</span>
+              <span className="text-slate-500">BLOCO</span>
+              <span className="text-sky-400">LADO B ({ladoB.length}) ▶</span>
             </div>
 
             <svg
-              viewBox="0 0 240 215"
+              viewBox={`0 0 240 ${110 + qtdSlots * 52}`}
               className="w-full h-auto overflow-visible"
-              aria-label={`Desenho da ${nomeBomba} com 3 bicos no Lado A e 3 bicos no Lado B`}
+              aria-label={`Desenho da ${nomeBomba} com ${ladoA.length} bicos no Lado A e ${ladoB.length} bicos no Lado B`}
             >
               {/* Coluna Hidráulica Central da Bomba */}
               <rect
                 x="68"
                 y="6"
                 width="104"
-                height="186"
+                height={30 + qtdSlots * 52}
                 rx="8"
                 fill="#1e293b"
                 stroke="#475569"
@@ -416,7 +362,7 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
                 x1="120"
                 y1="14"
                 x2="120"
-                y2="184"
+                y2={28 + qtdSlots * 52}
                 stroke="#334155"
                 strokeWidth="1.5"
                 strokeDasharray="3 3"
@@ -677,7 +623,7 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
               {/* Pedestal / Ilha de Concreto na Base da Bomba */}
               <rect
                 x="46"
-                y="192"
+                y={36 + qtdSlots * 52}
                 width="148"
                 height="16"
                 rx="4"
@@ -687,7 +633,7 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
               />
               <text
                 x="120"
-                y="203"
+                y={47 + qtdSlots * 52}
                 textAnchor="middle"
                 fill="#cbd5e1"
                 fontSize="7.5"
@@ -709,6 +655,7 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
     const cores = obterCoresCombustivel(bico.produto);
     const isSelected = bicoSelecionadoDiag?.bico.id === bico.id;
     const precoInfo = calcularPrecoEfetivoBico(bico);
+    const tanqueLigado = tanquesMap.get(bico.tanqueId);
 
     // Posição na mini régua (-150 a +150 ml)
     const desvioClamp = diag.desvioMl !== null ? Math.min(Math.max(diag.desvioMl, -150), 150) : 0;
@@ -719,7 +666,6 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
         case 'CALIBRADO':
           return (
             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded border border-emerald-300">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
               CONFORME
             </span>
           );
@@ -778,23 +724,23 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
         </div>
 
         {/* Faixa Superior Colorida por Combustível */}
-        <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 bg-slate-50/80 rounded-t-xl">
+        <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 bg-slate-50/80 rounded-t-xl gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div
-              className={`w-7 h-7 rounded-lg ${cores.bgHeader} text-white font-mono font-extrabold text-xs flex items-center justify-center shadow-2xs shrink-0`}
+              className={`w-8 h-8 rounded-lg ${cores.bgHeader} text-white font-mono font-extrabold text-xs flex items-center justify-center shrink-0`}
             >
               {String(bico.numero).padStart(2, '0')}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-xs text-slate-900 truncate">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-xs sm:text-sm text-slate-900 truncate">
                   Bico {bico.numero}
                 </span>
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 bg-slate-200/80 text-slate-700 rounded">
-                  {posicaoIdx + 1}º Lado {bico.lado}
+                <span className="text-[11px] font-mono font-semibold text-slate-500">
+                  Lado {bico.lado}
                 </span>
               </div>
-              <div className="text-[10px] font-bold tracking-wide text-slate-500 truncate">
+              <div className={`text-[11px] font-semibold truncate ${cores.text}`}>
                 {bico.produto}
               </div>
             </div>
@@ -803,8 +749,26 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
           {statusBadge()}
         </div>
 
-        {/* Corpo de Leitura Metrológica da Última Aferição */}
-        <div className="p-3 space-y-2">
+        {/* Corpo de Leitura Metrológica e Vínculo com Tanque */}
+        <div className="p-3 space-y-2.5">
+          {/* Ligação explícita com o Tanque */}
+          <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+            !tanqueLigado || bicoTemCombustivelDivergenteDoTanque(bico.produto, tanqueLigado)
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : `${cores.bgSoft} ${cores.border} text-slate-800`
+          }`}>
+            <Database className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            <ArrowRight className="w-3 h-3 shrink-0 opacity-60" />
+            <span className="truncate">
+              {tanqueLigado ? `${tanqueLigado.codigo} · ${tanqueLigado.produto}` : (bico.tanqueCodigo || 'Sem tanque vinculado')}
+            </span>
+          </div>
+          {tanqueLigado && bicoTemCombustivelDivergenteDoTanque(bico.produto, tanqueLigado) && (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+              <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+              <span>Combustível diferente do tanque</span>
+            </div>
+          )}
           {diag.ultimaAfericao && diag.desvioMl !== null ? (
             <>
               <div className="flex items-baseline justify-between gap-2">
@@ -911,73 +875,39 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
 
   if (bicos.length === 0) {
     return (
-      <div className="space-y-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-              <Fuel className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span>Desenho das 2 Bombas (3 Bicos Lado A • 3 Bicos Lado B)</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Dados de demonstração limpos. As 2 bombas sêxtuplas estão prontas para receber o cadastro real dos bicos na nuvem 24h.
-              </p>
-            </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+            <Fuel className="w-6 h-6" />
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {onGerarPistaPadrao && (
-              <button
-                type="button"
-                onClick={onGerarPistaPadrao}
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs cursor-pointer"
-              >
-                <Fuel className="w-4 h-4 text-amber-400" />
-                <span>Ativar 12 Bicos Limpos (Sem Dados Demo)</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onAbrirModalNovoBico}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Cadastrar Bico Individual</span>
-            </button>
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Nenhum bico cadastrado na pista
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Cadastre os tanques e bicos em &ldquo;Configuração do Posto&rdquo; ou inicie a estrutura padrão para montar o diagrama das bombas.
+            </p>
           </div>
         </div>
-
-        {/* Visualização constante do Desenho das 2 Bombas com 3 Bicos de Cada Lado */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {['Bomba 01 (Sêxtupla - Ilha 01)', 'Bomba 02 (Sêxtupla - Ilha 02)'].map(
-            (nomeBomba, idxBomba) => (
-              <div
-                key={nomeBomba}
-                className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
-              >
-                <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between border-b border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center">
-                      <Fuel className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-white">{nomeBomba}</div>
-                      <div className="text-[11px] text-slate-400">
-                        3 Bicos Lado A (Esquerda) • 3 Bicos Lado B (Direita)
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">
-                    Nuvem 24h
-                  </span>
-                </div>
-                <div className="p-5 bg-slate-50 flex flex-col items-center justify-center">
-                  {renderDesenhoBombaSextupla(nomeBomba, idxBomba, [], [])}
-                </div>
-              </div>
-            )
+        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+          {onGerarPistaPadrao && (
+            <button
+              type="button"
+              onClick={onGerarPistaPadrao}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition cursor-pointer"
+            >
+              <Fuel className="w-4 h-4 text-amber-400" />
+              <span>Criar Estrutura Padrão (2 Bombas)</span>
+            </button>
           )}
+          <button
+            type="button"
+            onClick={onAbrirModalNovoBico}
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Cadastrar Bico</span>
+          </button>
         </div>
       </div>
     );
@@ -1157,24 +1087,21 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
                 key={bomba.nomeBomba}
                 className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
               >
-                {/* Cabeçalho da Bomba (Bomba 01 / Bomba 02) */}
-                <div className="bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center font-mono font-bold">
+                {/* Cabeçalho da Bomba */}
+                <div className="bg-slate-900 text-white px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center font-mono font-bold shrink-0">
                       <Fuel className="w-5 h-5" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-sm tracking-wide text-white">
+                        <h3 className="font-bold text-sm sm:text-base tracking-wide text-white truncate">
                           {bomba.nomeBomba}
                         </h3>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700 font-bold">
-                          {bomba.ladoA.length} Bicos Lado A • {bomba.ladoB.length} Bicos Lado B
+                        <span className="text-xs font-mono text-amber-300 font-semibold">
+                          {bomba.ladoA.length} Lado A · {bomba.ladoB.length} Lado B
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Bomba Sêxtupla: 3 bicos à esquerda (Lado A) e 3 bicos à direita (Lado B)
-                      </p>
                     </div>
                   </div>
 
@@ -1198,17 +1125,17 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
                   </div>
                 </div>
 
-                {/* Corpo do Esquema: [LADO A: 3 BICOS] — [DESENHO DA BOMBA COM 6 MANGUEIRAS] — [LADO B: 3 BICOS] */}
+                {/* Corpo do Esquema: no mobile empilha por lado sem encolher; no desktop exibe o desenho central */}
                 <div className="p-3.5 sm:p-5 bg-slate-50/70">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
-                    {/* LADO A DA BOMBA (1 coluna no tablet/desktop -> 3 Bicos empilhados) */}
-                    <div className="flex flex-col justify-between space-y-3">
-                      <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-950">
-                          ◀ Lado A (Esquerda)
+                    {/* LADO A DA BOMBA */}
+                    <div className="flex flex-col justify-between space-y-2.5">
+                      <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                          Lado A (Esquerda)
                         </span>
-                        <span className="text-[10px] font-mono font-bold text-amber-900 bg-amber-200/70 px-1.5 py-0.5 rounded">
-                          {bomba.ladoA.length} de 3 bicos
+                        <span className="text-xs font-mono font-bold text-amber-900">
+                          {bomba.ladoA.length} bico(s)
                         </span>
                       </div>
 
@@ -1217,8 +1144,8 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
                       </div>
                     </div>
 
-                    {/* DESENHO CENTRAL DA BOMBA DE COMBUSTÍVEL COM 3 BICOS DE CADA LADO (1 coluna) */}
-                    <div className="flex items-center justify-center py-2">
+                    {/* DESENHO CENTRAL DA BOMBA (somente em tablet/desktop para evitar aperto no celular) */}
+                    <div className="hidden md:flex items-center justify-center py-2">
                       {renderDesenhoBombaSextupla(
                         bomba.nomeBomba,
                         idxBomba,
@@ -1227,14 +1154,14 @@ export const DiagramaBombaCombustivel: React.FC<DiagramaBombaCombustivelProps> =
                       )}
                     </div>
 
-                    {/* LADO B DA BOMBA (1 coluna -> 3 Bicos empilhados) */}
-                    <div className="flex flex-col justify-between space-y-3">
-                      <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30">
-                        <span className="text-[10px] font-mono font-bold text-sky-900 bg-sky-200/70 px-1.5 py-0.5 rounded">
-                          {bomba.ladoB.length} de 3 bicos
+                    {/* LADO B DA BOMBA */}
+                    <div className="flex flex-col justify-between space-y-2.5">
+                      <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-sky-950">
+                          Lado B (Direita)
                         </span>
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-sky-950">
-                          Lado B (Direita) ▶
+                        <span className="text-xs font-mono font-bold text-sky-900">
+                          {bomba.ladoB.length} bico(s)
                         </span>
                       </div>
 

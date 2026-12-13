@@ -26,9 +26,26 @@
         "cnpj": { "type": "string", "maxLength": 30 },
         "cidade": { "type": "string", "maxLength": 100 },
         "uf": { "type": "string", "maxLength": 2 },
-        "criadoEm": { "type": "string", "maxLength": 50 }
+        "criadoEm": { "type": "string", "maxLength": 50 },
+        "atualizadoEm": { "type": "string", "maxLength": 50 }
       },
-      "required": ["id", "nome", "cnpj"]
+      "required": ["id", "nome"]
+    },
+    "acessoPosto": {
+      "title": "AcessoPostoCredencial",
+      "description": "Credenciais de acesso a sistemas do posto (acesso restrito a gerentes/administradores)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "postoId": { "type": "string", "maxLength": 64 },
+        "sistema": { "type": "string", "maxLength": 120 },
+        "login": { "type": "string", "maxLength": 150 },
+        "senha": { "type": "string", "maxLength": 500 },
+        "observacao": { "type": "string", "maxLength": 300 },
+        "criadoEm": { "type": "string", "maxLength": 50 },
+        "atualizadoEm": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "postoId", "sistema", "senha"]
     },
     "funcionario": {
       "title": "Funcionario",
@@ -126,6 +143,7 @@
         "produto": { "type": "string", "maxLength": 100 },
         "capacidadeNominal": { "type": "number" },
         "capacidadeOperacional": { "type": "number" },
+        "nivelAtualLitros": { "type": "number" },
         "unidade": { "type": "string", "maxLength": 20 },
         "ativo": { "type": "boolean" }
       },
@@ -265,6 +283,10 @@
     "/postos/{postoId}": {
       "schema": { "$ref": "#/entities/posto" },
       "description": "Postos de combustíveis cadastrados"
+    },
+    "/postos/{postoId}/acessosPosto/{acessoId}": {
+      "schema": { "$ref": "#/entities/acessoPosto" },
+      "description": "Credenciais de sistemas do posto (leitura e escrita restritas a gerentes)"
     },
     "/postos/{postoId}/funcionarios/{funcionarioId}": {
       "schema": { "$ref": "#/entities/funcionario" },

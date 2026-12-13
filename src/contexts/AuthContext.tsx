@@ -11,6 +11,7 @@ import {
 import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types';
+import { isUsuarioGestorPosto } from '../utils/postoConfigValidation';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'ubirajaraaux@gmail.com';
 
@@ -81,7 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           })
           // Filtra usuários para manter isolamento de posto (a menos que seja gestor)
           .filter((u) => {
-            if (userProfile.role === 'GERENTE' || userProfile.role === 'ADMINISTRADOR') return true;
+            if (isUsuarioGestorPosto(userProfile.role)) return true;
             return u.postoId === userProfile.postoId;
           });
 
@@ -123,7 +124,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setAuthError('Sua conta está desativada no sistema. Entre em contato com o gerente do seu posto.');
             } else {
               setUserProfile(data);
-              if (data.postoId) setPostoId(data.postoId);
+              if (data.postoId && data.postoId.trim()) {
+                setPostoId(data.postoId.trim());
+              }
               setAuthError(null);
             }
           } else {

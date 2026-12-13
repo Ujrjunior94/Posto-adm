@@ -108,10 +108,16 @@ export const LMCView: React.FC<LMCViewProps> = ({
 
   React.useEffect(() => {
     setCarregando(true);
-    const unsub = repoLMC.subscribe(postoId, (items) => {
-      setRegistrosLMC([...items].sort((a, b) => b.data.localeCompare(a.data)));
-      setCarregando(false);
-    });
+    const unsub = repoLMC.subscribe(
+      postoId,
+      (items) => {
+        setRegistrosLMC([...items].sort((a, b) => b.data.localeCompare(a.data)));
+        setCarregando(false);
+      },
+      () => {
+        setCarregando(false);
+      }
+    );
     return () => unsub();
   }, [postoId]);
 

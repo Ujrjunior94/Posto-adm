@@ -391,6 +391,27 @@ export interface OcorrenciaCaixa {
   atualizadoEm: string;
 }
 
+export interface PostoPerfil {
+  id: string;
+  nome: string;
+  cnpj?: string;
+  cidade?: string;
+  uf?: string;
+  criadoEm?: string;
+  atualizadoEm?: string;
+}
+
+export interface AcessoPostoCredencial {
+  id: string;
+  postoId: string;
+  sistema: string;
+  login?: string;
+  senha: string;
+  observacao?: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
 export interface PontoCalibracao {
   altura: number; // cm
   volume: number; // litros
@@ -403,6 +424,7 @@ export interface Tanque {
   produto: string;
   capacidadeNominal: number;
   capacidadeOperacional: number;
+  nivelAtualLitros?: number;
   unidade: string;
   formato: 'CILINDRICO_HORIZONTAL' | 'CILINDRICO_VERTICAL' | 'ESFERICO' | 'RETANGULAR' | 'OUTRO';
   ativo: boolean;

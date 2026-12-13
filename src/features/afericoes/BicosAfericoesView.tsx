@@ -40,6 +40,9 @@ import {
   Layers,
   ShieldCheck,
   Clock,
+  Settings,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { ModalEditarAfericao } from './ModalEditarAfericao';
 import { ModalConfigurarPrecoBico } from './ModalConfigurarPrecoBico';
@@ -58,6 +61,7 @@ interface BicosAfericoesProps {
   tanques: Tanque[];
   funcionarios: Funcionario[];
   onReload: () => void;
+  onNavigateConfig?: () => void;
 }
 
 export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
@@ -66,8 +70,10 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   tanques,
   funcionarios,
   onReload,
+  onNavigateConfig,
 }) => {
   const { postoId, userProfile } = useAuth();
+  const [erroInline, setErroInline] = useState('');
 
   // Controle de Abas (Inicia no Mapa Visual de Bombas & Diagnóstico 20L)
   const [abaAtiva, setAbaAtiva] = useState<
@@ -472,7 +478,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       onReload();
     } catch (err) {
       console.error('Erro ao alternar desconto:', err);
-      alert('Erro ao alternar desconto do bico.');
+      setErroInline('Erro ao alternar desconto do bico.');
     }
   };
 
@@ -657,7 +663,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       onReload();
     } catch (err) {
       console.error('Erro ao excluir bico:', err);
-      alert('Erro ao excluir bico.');
+      setErroInline('Erro ao excluir bico.');
     } finally {
       setProcessandoAcao(false);
     }
@@ -857,7 +863,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       onReload();
     } catch (err) {
       console.error('Erro ao excluir aferição:', err);
-      alert('Erro ao excluir registro de aferição.');
+      setErroInline('Erro ao excluir registro de aferição.');
     } finally {
       setProcessandoAcao(false);
     }
@@ -882,7 +888,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       onReload();
     } catch (err) {
       console.error('Erro ao limpar histórico de aferições:', err);
-      alert('Erro ao limpar histórico de aferições.');
+      setErroInline('Erro ao limpar histórico de aferições.');
     } finally {
       setProcessandoAcao(false);
     }
@@ -986,42 +992,57 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {erroInline && (
+        <div className="bg-red-50 border border-red-300 text-red-900 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{erroInline}</span>
+          </div>
+          <button type="button" onClick={() => setErroInline('')} className="text-red-700 hover:text-red-900 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header Principal */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white p-4 sm:p-5 rounded-xl border border-slate-200">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Gauge className="w-6 h-6 text-amber-600" />
-            Mapa Visual de Bombas, Diagnóstico 20L & Preços
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Gauge className="w-5 h-5 text-amber-600 shrink-0" />
+            <span>Bombas, Diagrama & Aferições 20L</span>
           </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Diagrama interativo de bombas (Lado A e Lado B), diagnóstico metrológico da última aferição de 20L e gestão de preços por bico.
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Acompanhe bombas, ligação com tanques, desvios de 20L e preços por bico.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => setAbaAtiva('CADASTRO_TANQUES_BICOS')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition shadow-xs cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            Salvar Cadastro Bicos e Tanques
-          </button>
+          {onNavigateConfig && (
+            <button
+              type="button"
+              onClick={onNavigateConfig}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-xs transition cursor-pointer"
+            >
+              <Settings className="w-4 h-4 text-slate-600" />
+              Configurar Posto
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => setAbaAtiva('RELATORIO_FOTO')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold rounded-lg text-xs transition shadow-xs cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold rounded-xl text-xs transition cursor-pointer"
           >
             <Camera className="w-4 h-4 text-amber-400" />
-            Relatório de Aferição com Foto
+            Relatório com Foto
           </button>
 
           {abaAtiva === 'PRECOS' && (
             <button
+              type="button"
               onClick={() => setIsModalPrecosLote(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-xs border border-blue-200 transition"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-xl text-xs border border-blue-200 transition cursor-pointer"
               title="Ajustar preço base e descontos de múltiplos bicos"
             >
               <Sparkles className="w-4 h-4 text-blue-600" />
@@ -1030,19 +1051,21 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
           )}
 
           <button
+            type="button"
             onClick={() => {
               setBicoEditandoCadastro(null);
               setNumBico(bicos.length > 0 ? Math.max(...bicos.map((b) => b.numero)) + 1 : 1);
               setIsModalBico(true);
             }}
-            className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition"
+            className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition cursor-pointer"
           >
             + Novo Bico
           </button>
 
           <button
+            type="button"
             onClick={() => setIsModalAfericao(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg transition shadow-sm text-xs"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl transition text-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Registrar Aferição 20L
@@ -1050,12 +1073,12 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
         </div>
       </div>
 
-      {/* Abas de Navegação (Rolagem fluida no mobile) */}
-      <div className="flex items-center border-b border-slate-200 gap-2 sm:gap-5 bg-white px-4 sm:px-6 pt-3 rounded-t-xl border-t border-x print:hidden overflow-x-auto no-scrollbar">
+      {/* Abas de Navegação (Rolagem fluida no mobile com alvos confortáveis) */}
+      <div className="flex items-center border-b border-slate-200 gap-2 sm:gap-5 bg-white px-4 sm:px-6 pt-2 rounded-t-xl border-t border-x print:hidden overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setAbaAtiva('AFERICOES')}
-          className={`pb-3 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
             abaAtiva === 'AFERICOES'
               ? 'border-amber-600 text-amber-700'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1071,7 +1094,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
         <button
           type="button"
           onClick={() => setAbaAtiva('CADASTRO_TANQUES_BICOS')}
-          className={`pb-3 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
             abaAtiva === 'CADASTRO_TANQUES_BICOS'
               ? 'border-blue-600 text-blue-700'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1087,7 +1110,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
         <button
           type="button"
           onClick={() => setAbaAtiva('RELATORIO_FOTO')}
-          className={`pb-3 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
             abaAtiva === 'RELATORIO_FOTO'
               ? 'border-amber-600 text-amber-800'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1100,7 +1123,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
         <button
           type="button"
           onClick={() => setAbaAtiva('PRECOS')}
-          className={`pb-3 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`min-h-[44px] py-2.5 px-2 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
             abaAtiva === 'PRECOS'
               ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -2564,17 +2587,23 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
                   Tanque Vinculado
                 </label>
-                <select
-                  value={tanqueId}
-                  onChange={(e) => setTanqueId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  {tanques.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.codigo} ({t.produto})
-                    </option>
-                  ))}
-                </select>
+                {tanques.length === 0 ? (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    Nenhum tanque cadastrado ainda. Um tanque padrão para este combustível será criado ao salvar, ou cadastre antes na aba Configuração do Posto.
+                  </div>
+                ) : (
+                  <select
+                    value={tanqueId}
+                    onChange={(e) => setTanqueId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    {tanques.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.codigo} ({t.produto})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

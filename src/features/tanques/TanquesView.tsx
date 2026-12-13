@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Tanque, PontoCalibracao } from '../../types';
+import { Bico, Tanque, PontoCalibracao } from '../../types';
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
 import { calcularVolumePorRegua } from '../../utils/calculations';
+import { obterCoresCombustivel, COMBUSTIVEIS_OPCOES_PADRAO } from '../../utils/fuelColors';
+import { validarTanqueInput, verificarExclusaoTanque } from '../../utils/postoConfigValidation';
 import {
   Database,
   Plus,
@@ -13,16 +15,18 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  AlertTriangle,
 } from 'lucide-react';
 
 const repoTanque = new PostoSubcollectionRepository<Tanque>('tanques');
 
 interface TanquesProps {
   tanques: Tanque[];
+  bicos?: Bico[];
   onReload: () => void;
 }
 
-export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
+export const TanquesView: React.FC<TanquesProps> = ({ tanques, bicos = [], onReload }) => {
   const { postoId, userProfile } = useAuth();
 
   // Calculadora de Régua: modo simples por padrão + botão para detalhar informações
@@ -37,16 +41,24 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
   const [produto, setProduto] = useState('Gasolina Comum');
   const [capacidadeNominal, setCapacidadeNominal] = useState(15000);
   const [capacidadeOperacional, setCapacidadeOperacional] = useState(14250);
+  const [nivelAtualLitros, setNivelAtualLitros] = useState<string>('');
   const [observacoes, setObservacoes] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [msgSucesso, setMsgSucesso] = useState('');
+  const [msgErro, setMsgErro] = useState('');
   const [pontosTexto, setPontosTexto] = useState(
     '0:0\n50:2500\n100:6800\n150:11200\n200:15000'
   );
 
   const exibirToast = (msg: string) => {
+    setMsgErro('');
     setMsgSucesso(msg);
     setTimeout(() => setMsgSucesso(''), 4000);
+  };
+
+  const exibirErro = (msg: string) => {
+    setMsgSucesso('');
+    setMsgErro(msg);
   };
 
   const tanqueAtivo = useMemo(() => {
@@ -70,22 +82,26 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
   }, [tanqueAtivo, leituraCm]);
 
   const abrirModalNovo = () => {
+    setMsgErro('');
     setTanqueEditando(null);
-    setCodigo(`TQ-0${tanques.length + 1}`);
+    setCodigo(`TQ-${String(tanques.length + 1).padStart(2, '0')}`);
     setProduto('Gasolina Comum');
     setCapacidadeNominal(15000);
     setCapacidadeOperacional(14250);
+    setNivelAtualLitros('');
     setObservacoes('');
     setPontosTexto('0:0\n50:2500\n100:6800\n150:11200\n200:15000');
     setIsModalOpen(true);
   };
 
   const abrirModalEditar = (tq: Tanque) => {
+    setMsgErro('');
     setTanqueEditando(tq);
     setCodigo(tq.codigo);
     setProduto(tq.produto);
     setCapacidadeNominal(tq.capacidadeNominal);
     setCapacidadeOperacional(tq.capacidadeOperacional);
+    setNivelAtualLitros(typeof tq.nivelAtualLitros === 'number' ? String(tq.nivelAtualLitros) : '');
     setObservacoes(tq.observacoes || '');
     if (tq.tabelaRegua && tq.tabelaRegua.length > 0) {
       setPontosTexto(tq.tabelaRegua.map((p) => `${p.altura}:${p.volume}`).join('\n'));
@@ -97,6 +113,24 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
 
   const handleSalvarTanque = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nivelNum =
+      nivelAtualLitros.trim() === '' ? undefined : Number(nivelAtualLitros.replace(',', '.'));
+    const validacao = validarTanqueInput(
+      {
+        id: tanqueEditando?.id,
+        codigo,
+        produto,
+        capacidadeNominal: Number(capacidadeNominal),
+        capacidadeOperacional: Number(capacidadeOperacional),
+        nivelAtualLitros: nivelNum,
+      },
+      tanques
+    );
+    if (!validacao.valido) {
+      exibirErro(validacao.erro || 'Dados do tanque inválidos.');
+      return;
+    }
+
     setSalvando(true);
     try {
       const tabela: PontoCalibracao[] = pontosTexto
@@ -115,6 +149,7 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
         produto,
         capacidadeNominal: Number(capacidadeNominal),
         capacidadeOperacional: Number(capacidadeOperacional),
+        nivelAtualLitros: nivelNum,
         unidade: 'Litros',
         formato: 'CILINDRICO_HORIZONTAL',
         ativo: true,
@@ -144,7 +179,7 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
       onReload();
     } catch (err) {
       console.error('Erro ao salvar tanque:', err);
-      alert('Erro ao salvar tanque na nuvem.');
+      exibirErro('Erro ao salvar tanque na nuvem.');
     } finally {
       setSalvando(false);
     }
@@ -192,13 +227,18 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
       onReload();
     } catch (err) {
       console.error('Erro ao salvar tanques padrão:', err);
-      alert('Erro ao salvar tanques padrão.');
+      exibirErro('Erro ao salvar tanques padrão.');
     } finally {
       setSalvando(false);
     }
   };
 
   const handleExcluirTanque = async (tq: Tanque) => {
+    const check = verificarExclusaoTanque(tq, bicos);
+    if (!check.valido) {
+      exibirErro(check.erro || 'Não é possível excluir tanque com bicos ligados.');
+      return;
+    }
     if (!window.confirm(`Tem certeza que deseja excluir o tanque "${tq.codigo} (${tq.produto})"?`)) {
       return;
     }
@@ -223,7 +263,19 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
       {msgSucesso && (
         <div className="bg-emerald-950 text-emerald-200 border border-emerald-700 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between shadow-md">
           <span>✓ {msgSucesso}</span>
-          <button type="button" onClick={() => setMsgSucesso('')} className="text-emerald-400 hover:text-white">
+          <button type="button" onClick={() => setMsgSucesso('')} className="text-emerald-400 hover:text-white cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {msgErro && (
+        <div className="bg-red-50 text-red-900 border border-red-300 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{msgErro}</span>
+          </div>
+          <button type="button" onClick={() => setMsgErro('')} className="text-red-700 hover:text-red-900 cursor-pointer">
             ✕
           </button>
         </div>
@@ -392,19 +444,25 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
 
       {/* Lista de Tanques Cadastrados com Alterar e Excluir */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {tanques.map((t) => (
+        {tanques.map((t) => {
+          const cores = obterCoresCombustivel(t.produto);
+          return (
           <div
             key={t.id}
-            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between space-y-4"
+            className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between space-y-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-bold">
-                  {t.codigo}
-                </span>
-                <h3 className="text-base font-bold text-slate-900 mt-1.5">{t.produto}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Nominal: <strong>{t.capacidadeNominal.toLocaleString('pt-BR')} L</strong> • Operacional:{' '}
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-bold">
+                    {t.codigo}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${cores.badge}`}>
+                    {t.produto}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-2 font-mono tabular-nums">
+                  Nominal: <strong>{t.capacidadeNominal.toLocaleString('pt-BR')} L</strong> · Op.:{' '}
                   <strong>{t.capacidadeOperacional.toLocaleString('pt-BR')} L</strong>
                 </p>
               </div>
@@ -443,7 +501,8 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Modal Cadastrar / Alterar Tanque */}
@@ -480,13 +539,16 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
                   <select
                     value={produto}
                     onChange={(e) => setProduto(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
                   >
-                    <option value="Gasolina Comum">Gasolina Comum</option>
-                    <option value="Gasolina Aditivada">Gasolina Aditivada</option>
-                    <option value="Etanol">Etanol</option>
-                    <option value="Diesel S10">Diesel S10</option>
-                    <option value="Diesel S500">Diesel S500</option>
+                    {!COMBUSTIVEIS_OPCOES_PADRAO.includes(
+                      produto as (typeof COMBUSTIVEIS_OPCOES_PADRAO)[number]
+                    ) && <option value={produto}>{produto}</option>}
+                    {COMBUSTIVEIS_OPCOES_PADRAO.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -501,7 +563,7 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
                     required
                     value={capacidadeNominal}
                     onChange={(e) => setCapacidadeNominal(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
                   />
                 </div>
                 <div>
@@ -513,9 +575,23 @@ export const TanquesView: React.FC<TanquesProps> = ({ tanques, onReload }) => {
                     required
                     value={capacidadeOperacional}
                     onChange={(e) => setCapacidadeOperacional(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Nível Atual (L — opcional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={nivelAtualLitros}
+                  onChange={(e) => setNivelAtualLitros(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                />
               </div>
 
               <div>

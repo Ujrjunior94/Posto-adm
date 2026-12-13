@@ -16,8 +16,16 @@ import {
   RateioTurno,
   UserRole,
   EscalaImportada,
+  PostoPerfil,
 } from './types';
-import { PostoSubcollectionRepository, testConnection, registrarAuditoria } from './repositories/firestoreRepository';
+import {
+  PostoPerfilRepository,
+  PostoSubcollectionRepository,
+  testConnection,
+  registrarAuditoria,
+  isFirestorePermissionDenied,
+} from './repositories/firestoreRepository';
+import { isUsuarioGestorPosto } from './utils/postoConfigValidation';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { FuncionariosView } from './features/funcionarios/FuncionariosView';
 import { PlannerView } from './features/planner/PlannerView';
@@ -29,6 +37,7 @@ import { BicosAfericoesView } from './features/afericoes/BicosAfericoesView';
 import { AnalisesConformidadeView } from './features/analises/AnalisesConformidadeView';
 import { RelatoriosView } from './features/relatorios/RelatoriosView';
 import { IAEscalaView } from './features/ia-escala/IAEscalaView';
+import { ConfiguracaoPostoView } from './features/configuracao/ConfiguracaoPostoView';
 import {
   LayoutDashboard,
   Users,
@@ -39,11 +48,9 @@ import {
   TestTubes,
   FileText,
   Sparkles,
-  ShieldCheck,
-  Wifi,
+  Settings,
   WifiOff,
   LogOut,
-  User,
   RefreshCw,
   Menu,
   X,
@@ -53,14 +60,10 @@ import {
   Loader2,
   BookOpen,
   Scale,
-  Plus,
-  ArrowRight,
   Sun,
   Sunrise,
-  Moon,
-  Zap,
-  Clock,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
@@ -78,6 +81,7 @@ const repoAuditoria = new PostoSubcollectionRepository<AuditLog>('auditoria');
 const repoLMC = new PostoSubcollectionRepository<LMCRegistro>('lmc');
 const repoRateio = new PostoSubcollectionRepository<RateioTurno>('rateios');
 const repoEscalasImportadas = new PostoSubcollectionRepository<EscalaImportada>('escalasImportadas');
+const repoPostoPerfil = new PostoPerfilRepository();
 
 interface MenuItemDef {
   id: string;
@@ -94,16 +98,42 @@ interface MenuCategoryDef {
   items: MenuItemDef[];
 }
 
-const MENU_CATEGORIES: MenuCategoryDef[] = [
+const MENU_PRIMARY_CATEGORIES: MenuCategoryDef[] = [
   {
-    title: 'Visão Geral',
+    title: 'Principal',
     items: [
       {
         id: 'dashboard',
-        label: 'Dashboard Operacional',
-        shortLabel: 'Dashboard',
+        label: 'Início',
+        shortLabel: 'Início',
         icon: LayoutDashboard,
-        description: 'Métricas em tempo real, tanques e status da pista',
+        description: 'Resumo do dia e atalhos',
+      },
+    ],
+  },
+  {
+    title: 'Operação',
+    items: [
+      {
+        id: 'fechamento',
+        label: 'Fechamento de Caixa',
+        shortLabel: 'Caixa',
+        icon: DollarSign,
+        description: 'Conferência de turnos',
+      },
+      {
+        id: 'afericoes',
+        label: 'Pista & Aferições',
+        shortLabel: 'Pista',
+        icon: Gauge,
+        description: 'Bombas e aferição 20L',
+      },
+      {
+        id: 'tanques',
+        label: 'Tanques & Régua',
+        shortLabel: 'Tanques',
+        icon: Fuel,
+        description: 'Níveis e arqueação',
       },
     ],
   },
@@ -113,89 +143,76 @@ const MENU_CATEGORIES: MenuCategoryDef[] = [
       {
         id: 'planner',
         label: 'Planner & Escalas',
-        shortLabel: 'Planner',
+        shortLabel: 'Escala',
         icon: Calendar,
-        description: 'Planejamento mensal e folgas da equipe',
-      },
-      {
-        id: 'funcionarios',
-        label: 'Funcionários de Pista',
-        shortLabel: 'Funcionários',
-        icon: Users,
-        description: 'Cadastro de frentistas, cargos e turnos',
+        description: 'Escala mensal e turnos',
       },
       {
         id: 'ia-escala',
-        label: 'IA — Leitor de Escala',
-        shortLabel: 'Escala com IA',
+        label: 'Escala por Foto',
+        shortLabel: 'Foto Escala',
         icon: Sparkles,
-        description: 'OCR inteligente de fotos de folhas e quadros',
+        description: 'Importar folha por foto',
+      },
+      {
+        id: 'funcionarios',
+        label: 'Equipe',
+        shortLabel: 'Equipe',
+        icon: Users,
+        description: 'Frentistas e cargos',
       },
     ],
   },
   {
-    title: 'Caixa & Faturamento',
+    title: 'Gestão do Posto',
     items: [
       {
-        id: 'fechamento',
-        label: 'Fechamento de Caixa',
-        shortLabel: 'Fechamento',
-        icon: DollarSign,
-        description: 'Conferência de encerrantes, cartões e dinheiro',
+        id: 'configuracao',
+        label: 'Configuração do Posto',
+        shortLabel: 'Configuração',
+        icon: Settings,
+        description: 'Perfil, tanques, bicos e senhas',
       },
-      {
-        id: 'sobras-faltas',
-        label: 'Sobras, Faltas & Rateio',
-        shortLabel: 'Rateio',
-        icon: Scale,
-        description: 'Divisão justa de divergências entre operadores',
-      },
-      {
-        id: 'lmc',
-        label: 'LMC — Movimentação',
-        shortLabel: 'LMC',
-        icon: BookOpen,
-        description: 'Livro de Movimentação de Combustíveis ANP',
-      },
-    ],
-  },
-  {
-    title: 'Pátio & Qualidade',
-    items: [
-      {
-        id: 'tanques',
-        label: 'Tanques & Régua',
-        shortLabel: 'Tanques',
-        icon: Fuel,
-        description: 'Tabela de arqueação e cálculo de régua',
-      },
-      {
-        id: 'afericoes',
-        label: 'Bicos & Aferições',
-        shortLabel: 'Aferições',
-        icon: Gauge,
-        description: 'Balde aferidor 20L e controle Inmetro',
-      },
-      {
-        id: 'analises',
-        label: 'Qualidade & ANP',
-        shortLabel: 'Qualidade',
-        icon: TestTubes,
-        description: 'Testes de proveta D32, densidades e conformidade',
-      },
-    ],
-  },
-  {
-    title: 'Governança',
-    items: [
       {
         id: 'relatorios',
-        label: 'Relatórios & Auditoria',
+        label: 'Relatórios',
         shortLabel: 'Relatórios',
         icon: FileText,
-        description: 'Exportação PDF/Excel e rastreabilidade total',
+        description: 'Exportação e auditoria',
       },
     ],
+  },
+];
+
+const MENU_SECONDARY_ITEMS: MenuItemDef[] = [
+  {
+    id: 'sobras-faltas',
+    label: 'Sobras & Rateio',
+    shortLabel: 'Rateio',
+    icon: Scale,
+    description: 'Rateio de diferenças por turno',
+  },
+  {
+    id: 'lmc',
+    label: 'LMC — Movimentação',
+    shortLabel: 'LMC',
+    icon: BookOpen,
+    description: 'Livro de movimentação ANP',
+  },
+  {
+    id: 'analises',
+    label: 'Qualidade & ANP',
+    shortLabel: 'Qualidade',
+    icon: TestTubes,
+    description: 'Proveta D32 e densidades',
+  },
+];
+
+const MENU_CATEGORIES: MenuCategoryDef[] = [
+  ...MENU_PRIMARY_CATEGORIES,
+  {
+    title: 'Mais Módulos',
+    items: MENU_SECONDARY_ITEMS,
   },
 ];
 
@@ -205,22 +222,30 @@ const MainApp: React.FC = () => {
   const {
     currentUser,
     userProfile,
+    loading: authLoading,
     authError,
     postoId,
-    usuariosCadastrados,
     signInWithGoogle,
     signInWithCredentials,
     registerAccess,
     signOut,
+    setPostoAtivo,
   } = useAuth();
-  const { isOnline, syncState, pendingCount, ultimoPingNuvem, syncNow, storageDisponivel } = useSync();
+  const { isOnline, pendingCount, syncNow } = useSync();
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [maisModulosAberto, setMaisModulosAberto] = useState(false);
   const [modalLimpezaAberto, setModalLimpezaAberto] = useState(false);
   const [limpandoDados, setLimpandoDados] = useState(false);
   const [toastSucesso, setToastSucesso] = useState('');
+  const [toastErro, setToastErro] = useState('');
+  const [postoPerfil, setPostoPerfil] = useState<PostoPerfil | null>(null);
+  const [postosDisponiveis, setPostosDisponiveis] = useState<PostoPerfil[]>([]);
+  const [carregandoTanques, setCarregandoTanques] = useState(true);
+  const [carregandoBicos, setCarregandoBicos] = useState(true);
+  const [erroEstrutura, setErroEstrutura] = useState('');
 
   // Estados da tela simplificada de Login e Cadastro de Acesso
   const [modoAcesso, setModoAcesso] = useState<'LOGIN' | 'CADASTRO'>('LOGIN');
@@ -246,20 +271,25 @@ const MainApp: React.FC = () => {
   const [escalasImportadas, setEscalasImportadas] = useState<EscalaImportada[]>([]);
   const [registrosLMC, setRegistrosLMC] = useState<LMCRegistro[]>([]);
 
+  const carregandoEstrutura = carregandoTanques || carregandoBicos;
+  const podeGerir = isUsuarioGestorPosto(userProfile?.role);
+  const abaSecundariaAtiva = MENU_SECONDARY_ITEMS.some((i) => i.id === activeTab);
+
   // Turno operacional ao vivo baseado no relógio (Turno 1 = Manhã, Turno 2 = Tarde)
   const horaAtual = new Date().getHours();
   const turnoAtual =
     horaAtual < 14
-      ? { nome: 'Turno 1 — Manhã', icone: Sunrise, cor: 'text-amber-400 bg-amber-950/40 border-amber-800/60' }
-      : { nome: 'Turno 2 — Tarde', icone: Sun, cor: 'text-blue-400 bg-blue-950/40 border-blue-800/60' };
+      ? { nome: 'Turno 1 — Manhã', icone: Sunrise }
+      : { nome: 'Turno 2 — Tarde', icone: Sun };
 
   const TurnoIcone = turnoAtual.icone;
 
   const currentTabDef = ALL_MENU_ITEMS.find((item) => item.id === activeTab) || ALL_MENU_ITEMS[0];
-  const CurrentIcon = currentTabDef.icon;
+
+  const postoNome = postoPerfil?.nome || 'Meu Posto';
 
   const carregarDadosNuvem = async () => {
-    const [f, t, b, e, fc, oc, af, dn, cf, au, ei] = await Promise.all([
+    const resultados = await Promise.allSettled([
       repoFunc.getAll(postoId),
       repoTanques.getAll(postoId),
       repoBicos.getAll(postoId),
@@ -271,18 +301,28 @@ const MainApp: React.FC = () => {
       repoConformidades.getAll(postoId),
       repoAuditoria.getAll(postoId),
       repoEscalasImportadas.getAll(postoId),
+      repoPostoPerfil.getById(postoId, { silentOnPermissionDenied: true }),
     ]);
-    setFuncionarios(f);
-    setTanques(t);
-    setBicos(b);
-    setEscalas(e);
-    setFechamentos(fc);
-    setOcorrencias(oc);
-    setAfericoes(af);
-    setDensidades(dn);
-    setConformidades(cf);
-    setAuditoria(au);
-    setEscalasImportadas(ei);
+
+    const obterOuAtual = <T,>(idx: number, atual: T): T =>
+      resultados[idx].status === 'fulfilled' ? (resultados[idx] as PromiseFulfilledResult<T>).value : atual;
+
+    setFuncionarios(obterOuAtual(0, funcionarios));
+    setTanques(obterOuAtual(1, tanques));
+    setBicos(obterOuAtual(2, bicos));
+    setEscalas(obterOuAtual(3, escalas));
+    setFechamentos(obterOuAtual(4, fechamentos));
+    setOcorrencias(obterOuAtual(5, ocorrencias));
+    setAfericoes(obterOuAtual(6, afericoes));
+    setDensidades(obterOuAtual(7, densidades));
+    setConformidades(obterOuAtual(8, conformidades));
+    setAuditoria(obterOuAtual(9, auditoria));
+    setEscalasImportadas(obterOuAtual(10, escalasImportadas));
+    setPostoPerfil(obterOuAtual(11, postoPerfil));
+
+    if (isUsuarioGestorPosto(userProfile?.role)) {
+      repoPostoPerfil.listAll().then(setPostosDisponiveis).catch(() => {});
+    }
   };
 
   const carregarDados = async () => {
@@ -349,7 +389,8 @@ const MainApp: React.FC = () => {
       setTimeout(() => setToastSucesso(''), 5000);
     } catch (err) {
       console.error('Erro ao remover dados de demonstração:', err);
-      alert('Erro ao limpar dados na nuvem: ' + (err instanceof Error ? err.message : String(err)));
+      setToastErro('Erro ao limpar dados na nuvem: ' + (err instanceof Error ? err.message : String(err)));
+      setTimeout(() => setToastErro(''), 6000);
     } finally {
       setLimpandoDados(false);
     }
@@ -359,20 +400,61 @@ const MainApp: React.FC = () => {
     if (!userProfile) return;
 
     testConnection();
+    setCarregandoTanques(true);
+    setCarregandoBicos(true);
+    setErroEstrutura('');
+
+    const lidarErroListener = (colecao: string) => (err: unknown) => {
+      if (isFirestorePermissionDenied(err)) {
+        console.warn(`[Nuvem] Acesso restrito ou regra pendente para "${colecao}".`);
+      } else {
+        console.warn(`[Nuvem] Erro temporário no listener de "${colecao}":`, err);
+      }
+      if (colecao === 'tanques' || colecao === 'bicos') {
+        if (colecao === 'tanques') setCarregandoTanques(false);
+        if (colecao === 'bicos') setCarregandoBicos(false);
+        setErroEstrutura(
+          'Não foi possível ler os tanques e bicos no servidor. Verifique sua permissão ou tente recarregar.'
+        );
+      }
+    };
 
     // Conexão 24 horas em tempo real (onSnapshot) diretamente no Google Cloud Firestore
-    const unFunc = repoFunc.subscribe(postoId, setFuncionarios);
-    const unEsc = repoEscalas.subscribe(postoId, setEscalas);
-    const unFech = repoFech.subscribe(postoId, setFechamentos);
-    const unOcorr = repoOcorr.subscribe(postoId, setOcorrencias);
-    const unTanq = repoTanques.subscribe(postoId, setTanques);
-    const unBic = repoBicos.subscribe(postoId, setBicos);
-    const unAfer = repoAfericoes.subscribe(postoId, setAfericoes);
-    const unDens = repoDensidades.subscribe(postoId, setDensidades);
-    const unConf = repoConformidades.subscribe(postoId, setConformidades);
-    const unAud = repoAuditoria.subscribe(postoId, setAuditoria);
-    const unEscImp = repoEscalasImportadas.subscribe(postoId, setEscalasImportadas);
-    const unLMC = repoLMC.subscribe(postoId, setRegistrosLMC);
+    const unFunc = repoFunc.subscribe(postoId, setFuncionarios, lidarErroListener('funcionarios'));
+    const unEsc = repoEscalas.subscribe(postoId, setEscalas, lidarErroListener('escalas'));
+    const unFech = repoFech.subscribe(postoId, setFechamentos, lidarErroListener('fechamentos'));
+    const unOcorr = repoOcorr.subscribe(postoId, setOcorrencias, lidarErroListener('ocorrenciasCaixa'));
+    const unTanq = repoTanques.subscribe(
+      postoId,
+      (itens) => {
+        setTanques(itens);
+        setCarregandoTanques(false);
+        setErroEstrutura('');
+      },
+      lidarErroListener('tanques')
+    );
+    const unBic = repoBicos.subscribe(
+      postoId,
+      (itens) => {
+        setBicos(itens);
+        setCarregandoBicos(false);
+        setErroEstrutura('');
+      },
+      lidarErroListener('bicos')
+    );
+    const unAfer = repoAfericoes.subscribe(postoId, setAfericoes, lidarErroListener('afericoes'));
+    const unDens = repoDensidades.subscribe(postoId, setDensidades, lidarErroListener('densidades'));
+    const unConf = repoConformidades.subscribe(postoId, setConformidades, lidarErroListener('conformidades'));
+    const unAud = repoAuditoria.subscribe(postoId, setAuditoria, lidarErroListener('auditoria'));
+    const unEscImp = repoEscalasImportadas.subscribe(postoId, setEscalasImportadas, lidarErroListener('escalasImportadas'));
+    const unLMC = repoLMC.subscribe(postoId, setRegistrosLMC, lidarErroListener('lmc'));
+    const unPerfil = repoPostoPerfil.subscribe(postoId, setPostoPerfil, lidarErroListener('postoPerfil'));
+
+    if (isUsuarioGestorPosto(userProfile.role)) {
+      repoPostoPerfil.listAll().then(setPostosDisponiveis).catch(() => {});
+    } else {
+      setPostosDisponiveis([]);
+    }
 
     return () => {
       unFunc();
@@ -387,8 +469,20 @@ const MainApp: React.FC = () => {
       unAud();
       unEscImp();
       unLMC();
+      unPerfil();
     };
   }, [postoId, userProfile]);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 text-sm font-semibold">
+          <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+          <span>Carregando sessão...</span>
+        </div>
+      </div>
+    );
+  }
 
   // Tela de Login Simplificada com Cadastro de Acesso Habilitado
   if (!userProfile) {
@@ -592,91 +686,70 @@ const MainApp: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row text-slate-900 font-sans print:bg-white print:min-h-0">
+    <div className="min-h-screen md:h-screen md:overflow-hidden bg-slate-100 flex flex-col md:flex-row text-slate-900 font-sans print:bg-white print:min-h-0 print:h-auto print:overflow-visible">
       {/* 1. Sidebar Desktop/Tablet Ilustrada e Organizada por Categorias (Colapsável) */}
       <aside
-        className={`hidden md:flex flex-col ${
+        className={`hidden md:flex md:h-full flex-col ${
           sidebarCollapsed ? 'w-20' : 'w-64'
-        } bg-slate-900 text-slate-300 border-r border-slate-800 print:hidden shrink-0 transition-all duration-200 select-none`}
+        } bg-slate-900 text-slate-300 border-r border-slate-800 print:hidden shrink-0 transition-all duration-200 select-none overflow-hidden`}
       >
         {/* Cabeçalho da Marca & Posto com botão para recolher */}
-        <div className="p-3.5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-blue-600/30 font-bold shrink-0">
-              <Fuel className="w-5 h-5" />
+        <div className="px-3 py-3 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold shrink-0">
+              <Fuel className="w-4 h-4" />
             </div>
             {!sidebarCollapsed && (
               <div className="min-w-0 flex-1">
-                <div className="font-extrabold text-white text-sm tracking-wide flex items-center gap-1.5">
-                  <span className="truncate">MEU POSTO</span>
-                  <span className="text-[9px] font-black px-1.5 py-0.2 bg-blue-600 text-white rounded shrink-0">
-                    2.0
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">Matriz Central</div>
+                <div className="font-bold text-white text-sm truncate">MEU POSTO</div>
+                <div className="text-[11px] text-slate-400 truncate">{postoNome}</div>
               </div>
             )}
           </div>
           <button
             type="button"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            title={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher para modo compacto'}
+            title={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
             className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition shrink-0 cursor-pointer"
           >
             {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
         </div>
 
-        {/* Perfil do Usuário e Turno Ativo */}
-        <div className="p-3 border-b border-slate-800 bg-slate-950/30 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 font-bold text-xs flex items-center justify-center shrink-0 border border-slate-700"
-                title={`${userProfile.nome} (${userProfile.role})`}
-              >
-                {userProfile.nome.slice(0, 1).toUpperCase()}
-              </div>
-              {!sidebarCollapsed && (
-                <div className="truncate min-w-0">
-                  <div className="font-semibold text-xs text-white truncate">{userProfile.nome}</div>
-                  <div className="text-[10px] text-blue-400 font-bold uppercase">{userProfile.role}</div>
-                </div>
-              )}
+        {/* Perfil do Usuário */}
+        <div className="px-3 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-7 h-7 rounded-full bg-slate-800 text-slate-200 font-bold text-xs flex items-center justify-center shrink-0"
+              title={`${userProfile.nome} (${userProfile.role})`}
+            >
+              {userProfile.nome.slice(0, 1).toUpperCase()}
             </div>
             {!sidebarCollapsed && (
-              <button
-                onClick={signOut}
-                title="Encerrar sessão"
-                className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              <div className="truncate min-w-0">
+                <div className="font-semibold text-xs text-white truncate">{userProfile.nome}</div>
+                <div className="text-[10px] text-slate-400 uppercase">{userProfile.role}</div>
+              </div>
             )}
           </div>
-
-          {/* Chip do Turno Atual */}
-          {!sidebarCollapsed ? (
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold border ${turnoAtual.cor}`}>
-              <TurnoIcone className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{turnoAtual.nome}</span>
-            </div>
-          ) : (
-            <div
-              className="flex items-center justify-center p-1 rounded-lg border text-amber-400 border-slate-700"
-              title={turnoAtual.nome}
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={signOut}
+              title="Encerrar sessão"
+              className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
             >
-              <TurnoIcone className="w-3.5 h-3.5" />
-            </div>
+              <LogOut className="w-4 h-4" />
+            </button>
           )}
         </div>
 
-        {/* Lista de Navegação por Categorias */}
-        <nav className="flex-1 p-2 space-y-3 overflow-y-auto">
-          {MENU_CATEGORIES.map((category) => (
-            <div key={category.title} className="space-y-1">
+        {/* Lista de Navegação Enxuta por Grupos + "Mais módulos" Recolhível */}
+        <nav aria-label="Menu lateral" className="flex-1 px-2 py-2 space-y-3 overflow-y-auto">
+          {MENU_PRIMARY_CATEGORIES.map((category) => (
+            <div key={category.title} className="space-y-0.5">
               {!sidebarCollapsed && (
-                <div className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <div className="px-2.5 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   {category.title}
                 </div>
               )}
@@ -686,94 +759,121 @@ const MainApp: React.FC = () => {
                 return (
                   <button
                     key={item.id}
+                    type="button"
+                    data-sidebar-tab={item.id}
                     onClick={() => setActiveTab(item.id)}
                     title={item.label}
                     className={`w-full flex items-center ${
-                      sidebarCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'
-                    } rounded-xl text-xs font-semibold transition active:scale-98 cursor-pointer ${
+                      sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-2'
+                    } rounded-lg text-xs font-semibold transition cursor-pointer ${
                       active
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                    </div>
-                    {!sidebarCollapsed && item.tag && (
-                      <span
-                        className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border shrink-0 ${
-                          active
-                            ? 'bg-white/20 text-white border-white/30'
-                            : item.tagColor || 'bg-slate-800 text-slate-400 border-slate-700'
-                        }`}
-                      >
-                        {item.tag}
-                      </span>
-                    )}
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                   </button>
                 );
               })}
             </div>
           ))}
 
-          {/* Botão de Remoção de Dados de Demonstração */}
-          <div className="pt-2 border-t border-slate-800">
-            <button
-              onClick={() => setModalLimpezaAberto(true)}
-              className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
-              } rounded-xl text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition cursor-pointer`}
-              title="Resetar banco de demonstração"
-            >
-              <Trash2 className="w-4 h-4 shrink-0" />
-              {!sidebarCollapsed && <span>Remover Demonstração</span>}
-            </button>
+          {/* Secundários Recolhidos em "Mais módulos" */}
+          <div className="pt-2 border-t border-slate-800 space-y-1">
+            {!sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => setMaisModulosAberto((v) => !v)}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <span>Mais módulos</span>
+                {maisModulosAberto || abaSecundariaAtiva ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+
+            {(sidebarCollapsed || maisModulosAberto || abaSecundariaAtiva) && (
+              <div className="space-y-0.5">
+                {MENU_SECONDARY_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-sidebar-tab={item.id}
+                      onClick={() => setActiveTab(item.id)}
+                      title={item.label}
+                      className={`w-full flex items-center ${
+                        sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-1.5'
+                      } rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setModalLimpezaAberto(true)}
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-1.5'
+                  } rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition cursor-pointer`}
+                  title="Remover Demonstração"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span>Remover Demonstração</span>}
+                </button>
+              </div>
+            )}
           </div>
         </nav>
 
-        {/* Rodapé de Status de Rede e Sincronização na Nuvem */}
-        <div className="p-3 border-t border-slate-800 bg-slate-950/60 text-[11px] space-y-2">
-          <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}>
-            <div className="flex items-center gap-1.5">
-              {isOnline ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              )}
-              {!sidebarCollapsed && (
-                <span className={`text-[11px] font-medium ${isOnline ? 'text-slate-300' : 'text-rose-400'}`}>
-                  {isOnline ? 'Conectado à Nuvem' : 'Modo Offline'}
-                </span>
-              )}
-            </div>
+        {/* Rodapé Minimalista de Sincronização */}
+        <div className="px-3 py-2.5 border-t border-slate-800 bg-slate-950/60 text-[11px] space-y-1.5 shrink-0">
+          <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-1.5'}`}>
+            {isOnline ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            ) : (
+              <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            )}
             {!sidebarCollapsed && (
-              <span className="text-[10px] font-mono text-slate-500 tabular-nums">
-                {ultimoPingNuvem}
+              <span className={`text-[11px] font-medium ${isOnline ? 'text-slate-300' : 'text-rose-400'}`}>
+                {isOnline ? 'Nuvem conectada' : 'Offline'}
               </span>
             )}
           </div>
 
           {!sidebarCollapsed && pendingCount > 0 && (
             <button
+              type="button"
               onClick={syncNow}
-              className="w-full py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold rounded-lg transition flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold rounded-lg transition flex items-center justify-center gap-1 cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
-              <span>Sincronizar Fila Offline</span>
+              <span>Sincronizar ({pendingCount})</span>
             </button>
           )}
         </div>
       </aside>
 
-      {/* 2. Topbar Mobile Otimizada para Touch */}
-      <header className="md:hidden bg-slate-900/95 backdrop-blur-md text-white h-14 px-3.5 flex items-center justify-between sticky top-0 z-40 print:hidden border-b border-slate-800">
+      {/* 2. Topbar Mobile Compacta (sem segunda barra de abas) */}
+      <header className="md:hidden bg-slate-900 text-white h-14 px-3.5 flex items-center justify-between sticky top-0 z-40 print:hidden border-b border-slate-800">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-xs shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shrink-0">
             <Fuel className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex items-center gap-1.5 truncate">
-            <span className="font-extrabold text-xs tracking-wide">MEU POSTO</span>
+            <span className="font-bold text-xs text-white truncate">{postoNome}</span>
             <span className="text-slate-500 text-xs" aria-hidden="true">·</span>
             <span className="text-xs font-semibold text-blue-400 truncate">
               {currentTabDef.shortLabel}
@@ -781,98 +881,93 @@ const MainApp: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div
-            className="flex items-center gap-1.5 text-xs text-slate-300 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700"
-            title={isOnline ? 'Nuvem Conectada' : 'Offline'}
-          >
-            {isOnline ? (
-              <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-            ) : (
-              <WifiOff className="w-3 h-3 text-rose-400 shrink-0" />
-            )}
-            <span className="text-[10px] font-medium text-slate-300">{isOnline ? 'Nuvem' : 'Offline'}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Abrir Menu Completo"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-slate-800 hover:bg-slate-700 active:scale-95 rounded-xl text-slate-200 transition cursor-pointer"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Abrir Menu Mais"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-200 hover:bg-slate-800 transition cursor-pointer"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
       </header>
 
-      {/* Drawer Mobile Moderno com Backdrop e Gestão Touch */}
+      {/* Drawer "Mais" no Mobile (Acesso organizado e óbvio à Configuração e secundários) */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex print:hidden">
-          {/* Backdrop escurecido */}
           <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-slate-950/80 transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           />
 
-          {/* Painel lateral deslizante */}
-          <div className="relative w-80 max-w-[85vw] bg-slate-900 text-slate-200 h-full flex flex-col shadow-2xl border-r border-slate-800 z-10 animate-in slide-in-from-left duration-200">
-            {/* Header do Drawer */}
+          <div className="relative w-80 max-w-[85vw] bg-slate-900 text-slate-200 h-full flex flex-col border-r border-slate-800 z-10">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold">
-                  <Fuel className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-bold text-xs text-white">MEU POSTO 2.0</div>
-                  <div className="text-[10px] text-slate-400">{userProfile.nome} ({userProfile.role})</div>
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-white truncate">{postoNome}</div>
+                <div className="text-xs text-slate-400 truncate">
+                  {userProfile.nome} · {userProfile.role}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+                aria-label="Fechar menu"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Lista com scroll e alvos de toque generosos */}
             <div className="flex-1 p-3 space-y-4 overflow-y-auto">
-              {MENU_CATEGORIES.map((category) => (
-                <div key={category.title} className="space-y-1">
-                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    {category.title}
-                  </div>
-                  {category.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition active:scale-98 cursor-pointer ${
-                          active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-slate-400'}`} />
-                          <span>{item.label}</span>
-                        </div>
-                        {item.tag && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400">
-                            {item.tag}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+              {/* Destaque claro para Configuração do Posto dentro de Mais */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('configuracao');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full min-h-[48px] flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold transition cursor-pointer ${
+                  activeTab === 'configuracao'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-800 text-white hover:bg-slate-700'
+                }`}
+              >
+                <Settings className="w-5 h-5 shrink-0" />
+                <span>Configuração do Posto</span>
+              </button>
 
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              {MENU_CATEGORIES.map((category) => {
+                const itensFiltrados = category.items.filter((it) => it.id !== 'configuracao');
+                if (itensFiltrados.length === 0) return null;
+                return (
+                  <div key={category.title} className="space-y-1">
+                    <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      {category.title}
+                    </div>
+                    {itensFiltrados.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                            active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+
+              <div className="pt-2 border-t border-slate-800 space-y-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -891,7 +986,7 @@ const MainApp: React.FC = () => {
                   className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
-                  <span>Encerrar Sessão</span>
+                  <span>Sair da Conta</span>
                 </button>
               </div>
             </div>
@@ -899,53 +994,40 @@ const MainApp: React.FC = () => {
         </div>
       )}
 
-      {/* 3. Área Principal com Topbar de Atalhos Rápidos e Conteúdo */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Barra Superior Global Limpa e Funcional (Desktop/Tablet) */}
-        <header className="hidden md:flex items-center justify-between px-6 py-3.5 bg-white border-b border-slate-200 print:hidden shrink-0">
-          {/* Breadcrumb e Seção Atual */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-xs font-semibold text-slate-400">Meu Posto</span>
+      {/* 3. Área Principal (Sem Barra de Abas Duplicada) */}
+      <div className="flex-1 flex flex-col min-w-0 md:overflow-hidden">
+        <header className="hidden md:flex items-center justify-between px-6 py-3 bg-white border-b border-slate-200 print:hidden shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-slate-500 truncate max-w-[200px]">{postoNome}</span>
             <span className="text-xs text-slate-300" aria-hidden="true">/</span>
             <span className="font-bold text-sm text-slate-900 truncate">
               {currentTabDef.label}
             </span>
-            <span className="text-slate-300 hidden lg:inline" aria-hidden="true">·</span>
-            <span className="text-xs text-slate-500 hidden lg:inline truncate">
-              {currentTabDef.description}
-            </span>
           </div>
 
-          {/* Lado Direito: Turno, Data e Status de Conexão */}
-          <div className="flex items-center gap-3.5 text-xs shrink-0">
-            <div className="hidden sm:flex items-center gap-1.5 text-slate-600 font-medium">
+          <div className="flex items-center gap-3 text-xs shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
               <TurnoIcone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span>{turnoAtual.nome}</span>
-            </div>
-
-            <span className="text-slate-200 hidden sm:inline" aria-hidden="true">|</span>
-
-            <div className="flex items-center gap-1.5 font-medium">
-              {isOnline ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span className="text-slate-600">Nuvem 24h</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                  <span className="text-rose-600 font-semibold">Offline</span>
-                </>
-              )}
-            </div>
+              {turnoAtual.nome}
+            </span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span className={`font-medium ${isOnline ? 'text-slate-600' : 'text-rose-600 font-semibold'}`}>
+              {isOnline ? 'Nuvem conectada' : 'Offline'}
+            </span>
           </div>
         </header>
 
-        {/* Toast de Sucesso */}
+        {/* Toasts */}
         {toastSucesso && (
-          <div className="fixed top-5 right-5 z-50 bg-emerald-700 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in duration-200">
+          <div className="fixed top-5 right-5 z-50 bg-emerald-700 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-semibold">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{toastSucesso}</span>
+          </div>
+        )}
+        {toastErro && (
+          <div className="fixed top-5 right-5 z-50 bg-red-700 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{toastErro}</span>
           </div>
         )}
 
@@ -1009,44 +1091,13 @@ const MainApp: React.FC = () => {
           </div>
         )}
 
-        {/* Barra Visual de Ícones de Representação Operacional (Acesso Direto 1-Clique) */}
-        <div className="bg-slate-900/95 border-b border-slate-800 px-4 md:px-6 py-2.5 overflow-x-auto print:hidden shrink-0">
-          <div className="flex items-center gap-2 min-w-max max-w-7xl mx-auto">
-            {ALL_MENU_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isAtivo = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  title={item.description}
-                  className={`group flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    isAtivo
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80'
-                  }`}
-                >
-                  <div
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition ${
-                      isAtivo
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-900 text-blue-400 group-hover:text-amber-400'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                  </div>
-                  <span>{item.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Conteúdo Principal Renderizado */}
-        <main className="flex-1 p-3 sm:p-5 md:p-8 pb-24 md:pb-8 overflow-y-auto max-w-7xl mx-auto w-full print:p-0 print:m-0 print:max-w-none print:overflow-visible">
+        <main className="flex-1 p-3 sm:p-5 md:p-6 pb-24 md:pb-8 md:overflow-y-auto max-w-6xl mx-auto w-full print:p-0 print:m-0 print:max-w-none print:overflow-visible">
           {activeTab === 'dashboard' && (
             <DashboardView
+              postoNome={postoNome}
+              podeGerir={podeGerir}
+              carregandoDados={carregandoEstrutura}
               funcionarios={funcionarios}
               escalas={escalas}
               fechamentos={fechamentos}
@@ -1106,7 +1157,9 @@ const MainApp: React.FC = () => {
             />
           )}
 
-          {activeTab === 'tanques' && <TanquesView tanques={tanques} onReload={carregarDados} />}
+          {activeTab === 'tanques' && (
+            <TanquesView tanques={tanques} bicos={bicos} onReload={carregarDados} />
+          )}
 
           {activeTab === 'afericoes' && (
             <BicosAfericoesView
@@ -1115,6 +1168,7 @@ const MainApp: React.FC = () => {
               tanques={tanques}
               funcionarios={funcionarios}
               onReload={carregarDados}
+              onNavigateConfig={() => setActiveTab('configuracao')}
             />
           )}
 
@@ -1124,6 +1178,21 @@ const MainApp: React.FC = () => {
               conformidades={conformidades}
               funcionarios={funcionarios}
               onReload={carregarDados}
+            />
+          )}
+
+          {activeTab === 'configuracao' && (
+            <ConfiguracaoPostoView
+              postoPerfil={postoPerfil}
+              postosDisponiveis={postosDisponiveis}
+              tanques={tanques}
+              bicos={bicos}
+              afericoes={afericoes}
+              carregandoEstrutura={carregandoEstrutura}
+              erroEstrutura={erroEstrutura}
+              onReload={carregarDados}
+              onNavigate={(aba) => setActiveTab(aba)}
+              onSelectPosto={setPostoAtivo}
             />
           )}
 
@@ -1154,15 +1223,18 @@ const MainApp: React.FC = () => {
           )}
         </main>
 
-        {/* Barra de Navegação Inferior Rápida (Mobile / Tablet de Pista) */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 py-1 flex items-center justify-around print:hidden pb-safe">
+        {/* Barra de Navegação Inferior Fixa no Mobile (5 Destinos Essenciais) */}
+        <nav
+          aria-label="Navegação inferior"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 h-16 px-2 grid grid-cols-5 items-center print:hidden pb-safe"
+        >
           <button
             type="button"
             onClick={() => {
               setActiveTab('dashboard');
               setMobileMenuOpen(false);
             }}
-            className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition active:scale-95 cursor-pointer ${
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
               activeTab === 'dashboard' ? 'text-blue-400 font-bold' : 'text-slate-400'
             }`}
           >
@@ -1173,52 +1245,58 @@ const MainApp: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('planner');
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition active:scale-95 cursor-pointer ${
-              activeTab === 'planner' ? 'text-blue-400 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <Calendar className="w-5 h-5" />
-            <span>Planner</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               setActiveTab('afericoes');
               setMobileMenuOpen(false);
             }}
-            className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition active:scale-95 cursor-pointer ${
-              activeTab === 'afericoes' ? 'text-amber-400 font-bold' : 'text-slate-400'
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
+              ['afericoes', 'tanques', 'fechamento', 'lmc', 'analises', 'sobras-faltas'].includes(activeTab)
+                ? 'text-blue-400 font-bold'
+                : 'text-slate-400'
             }`}
           >
             <Gauge className="w-5 h-5" />
-            <span>Bombas</span>
+            <span>Pista</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
-              setActiveTab('fechamento');
+              setActiveTab('planner');
               setMobileMenuOpen(false);
             }}
-            className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition active:scale-95 cursor-pointer ${
-              activeTab === 'fechamento' ? 'text-emerald-400 font-bold' : 'text-slate-400'
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
+              ['planner', 'ia-escala'].includes(activeTab) ? 'text-blue-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <DollarSign className="w-5 h-5" />
-            <span>Caixa</span>
+            <Calendar className="w-5 h-5" />
+            <span>Escala</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('funcionarios');
+              setMobileMenuOpen(false);
+            }}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
+              activeTab === 'funcionarios' ? 'text-blue-400 font-bold' : 'text-slate-400'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+            <span>Equipe</span>
           </button>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold text-slate-400 hover:text-white active:scale-95 cursor-pointer"
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
+              mobileMenuOpen || ['configuracao', 'relatorios'].includes(activeTab)
+                ? 'text-blue-400 font-bold'
+                : 'text-slate-400 hover:text-white'
+            }`}
           >
             <Menu className="w-5 h-5" />
-            <span>Menu</span>
+            <span>Mais</span>
           </button>
         </nav>
       </div>
@@ -1226,12 +1304,71 @@ const MainApp: React.FC = () => {
   );
 };
 
+interface AppErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, AppErrorBoundaryState> {
+  declare state: AppErrorBoundaryState;
+  declare readonly props: Readonly<{ children: React.ReactNode }>;
+
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Erro inesperado de renderização.',
+    };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn('[AppErrorBoundary] Erro capturado na interface:', error?.message || error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-slate-900 border border-red-800/60 rounded-2xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-red-400">
+              <AlertTriangle className="w-6 h-6 shrink-0" />
+              <h1 className="text-lg font-bold">Algo interrompeu esta tela</h1>
+            </div>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              O sistema capturou uma falha inesperada sem perder os dados salvos. Tente recarregar a página para continuar.
+            </p>
+            {this.state.errorMessage && (
+              <p className="text-xs text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg p-3 break-words">
+                {this.state.errorMessage}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition cursor-pointer"
+            >
+              Recarregar aplicativo
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <AuthProvider>
-      <SyncProvider>
-        <MainApp />
-      </SyncProvider>
-    </AuthProvider>
+    <AppErrorBoundary>
+      <AuthProvider>
+        <SyncProvider>
+          <MainApp />
+        </SyncProvider>
+      </AuthProvider>
+    </AppErrorBoundary>
   );
 }

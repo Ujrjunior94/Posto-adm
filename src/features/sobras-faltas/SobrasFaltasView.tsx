@@ -136,10 +136,16 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
 
   useEffect(() => {
     setCarregando(true);
-    const unsub = repoRateio.subscribe(postoId, (items) => {
-      setRateios([...items].sort((a, b) => b.data.localeCompare(a.data)));
-      setCarregando(false);
-    });
+    const unsub = repoRateio.subscribe(
+      postoId,
+      (items) => {
+        setRateios([...items].sort((a, b) => b.data.localeCompare(a.data)));
+        setCarregando(false);
+      },
+      () => {
+        setCarregando(false);
+      }
+    );
     return () => unsub();
   }, [postoId]);
 

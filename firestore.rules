@@ -57,7 +57,7 @@ service cloud.firestore {
     }
 
     function isManager() {
-      return isUserActive() && (currentUserData().role == 'GERENTE' || currentUserData().role == 'ADMINISTRADOR');
+      return isUserActive() && (currentUserData().role == 'GERENTE' || currentUserData().role == 'ADMINISTRADOR' || currentUserData().role == 'MASTER');
     }
 
     // Vínculo obrigatório ao posto: sem perfil válido ou se inativo, acesso é SEMPRE NEGADO
@@ -132,14 +132,48 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isManager() && !isUser(uid);
     }
 
+    function isValidPostoProfile(postoId) {
+      return incoming() is map
+        && incoming().id is string
+        && incoming().id == postoId
+        && incoming().id.size() <= 64
+        && incoming().nome is string
+        && incoming().nome.size() >= 2
+        && incoming().nome.size() <= 150;
+    }
+
+    function isValidAcessoPostoDoc() {
+      return incoming() is map
+        && incoming().sistema is string
+        && incoming().sistema.size() >= 1
+        && incoming().sistema.size() <= 120
+        && incoming().senha is string
+        && incoming().senha.size() >= 1
+        && incoming().senha.size() <= 500
+        && (!('login' in incoming()) || (incoming().login is string && incoming().login.size() <= 150))
+        && (!('observacao' in incoming()) || (incoming().observacao is string && incoming().observacao.size() <= 300));
+    }
+
     // ==========================================
     // Multi-tenant: Postos e Subcoleções
     // ==========================================
     match /postos/{postoId} {
       allow get: if isValidId(postoId) && isPostoMember(postoId);
       allow list: if isManager();
-      allow create, update: if isValidId(postoId) && isManager();
+      allow create, update: if isValidId(postoId) && isValidPostoProfile(postoId) && isManager();
       allow delete: if false; // Proibido apagar documentos de postos
+
+      // Credenciais e Senhas de Acesso do Posto: Acesso Estrito a Gerentes/Administradores Ativos
+      match /acessosPosto/{acessoId} {
+        allow get: if isValidId(postoId) && isValidId(acessoId) && isManager();
+        allow list: if isValidId(postoId) && isManager();
+        allow create, update: if isValidId(postoId)
+          && isValidId(acessoId)
+          && isValidPostoDoc(postoId)
+          && isValidAcessoPostoDoc()
+          && isManager();
+        allow delete: if isValidId(postoId) && isValidId(acessoId) && isManager();
+      }
 
       // Trilha de Auditoria: Imutabilidade Estrita (WORM - Write Once, Read Many)
       match /auditoria/{auditoriaId} {
@@ -152,9 +186,10 @@ service cloud.firestore {
       // funcionarios, escalas, escalasImportadas, turnos, fechamentos, ocorrenciasCaixa,
       // rateios, lmc, tanques, bicos, afericoes, densidades, analises, conformidades, relatorios
       match /{subcollection}/{docId} {
-        allow get, list: if isValidId(postoId) && isValidId(docId) && isPostoMember(postoId);
-        allow create, update: if isValidId(postoId) && isValidId(docId) && isValidPostoDoc(postoId) && isPostoMember(postoId);
-        allow delete: if isValidId(postoId) && isValidId(docId) && isPostoMember(postoId);
+        allow get: if subcollection != 'acessosPosto' && subcollection != 'auditoria' && isValidId(postoId) && isValidId(docId) && isPostoMember(postoId);
+        allow list: if subcollection != 'acessosPosto' && subcollection != 'auditoria' && isValidId(postoId) && isPostoMember(postoId);
+        allow create, update: if subcollection != 'acessosPosto' && subcollection != 'auditoria' && isValidId(postoId) && isValidId(docId) && isValidPostoDoc(postoId) && isPostoMember(postoId);
+        allow delete: if subcollection != 'acessosPosto' && subcollection != 'auditoria' && isValidId(postoId) && isValidId(docId) && isPostoMember(postoId);
       }
     }
   }
