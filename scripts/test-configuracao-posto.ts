@@ -234,20 +234,23 @@ runTest('Diagrama deriva bombas, Lado A/B e conexões com tanques corretamente',
   assert.equal(diagrama.tanquesResumo[0].nivelReferenciaLitros, 18000);
 });
 
-runTest('Controle de acesso e mascaramento de senhas do posto', () => {
-  assert.equal(isUsuarioGestorPosto('OPERADOR'), false);
-  assert.equal(isUsuarioGestorPosto('SUPERVISOR'), false);
+runTest('Controle de acesso liberado para todos os papéis autenticados e mascaramento de senhas do posto', () => {
+  assert.equal(isUsuarioGestorPosto('OPERADOR'), true);
+  assert.equal(isUsuarioGestorPosto('SUPERVISOR'), true);
   assert.equal(isUsuarioGestorPosto('GERENTE'), true);
   assert.equal(isUsuarioGestorPosto('gerente'), true);
   assert.equal(isUsuarioGestorPosto(' GERENTE '), true);
   assert.equal(isUsuarioGestorPosto('ADMINISTRADOR'), true);
   assert.equal(isUsuarioGestorPosto('administrador'), true);
   assert.equal(isUsuarioGestorPosto('MASTER'), true);
+  assert.equal(isUsuarioGestorPosto(''), false);
+  assert.equal(isUsuarioGestorPosto(undefined), false);
 
   assert.equal(mascararSenha('qualquer-valor'), '••••••••');
   assert.equal(mascararSenha(''), '—');
 
-  assert.equal(validarAcessoPostoInput('Sistema ERP', 'abc', 'OPERADOR').valido, false);
+  assert.equal(validarAcessoPostoInput('Sistema ERP', 'abc', '').valido, false);
+  assert.equal(validarAcessoPostoInput('Sistema ERP', 'abc', 'OPERADOR').valido, true);
   assert.equal(validarAcessoPostoInput('Sistema ERP', ' ', 'GERENTE').valido, false);
   assert.equal(validarAcessoPostoInput('Sistema ERP', 'segredo', 'GERENTE').valido, true);
   assert.equal(validarAcessoPostoInput('Sistema ERP', 'segredo', 'gerente').valido, true);
@@ -327,7 +330,7 @@ runTest('Tratamento de erro Firestore identifica permission-denied e gera mensag
     'acessosPosto-escrita'
   );
   assert.equal(msgEscrita.includes('senhaSuperSecreta123'), false);
-  assert.equal(msgEscrita.includes('GERENTE/ADMINISTRADOR'), true);
+  assert.equal(msgEscrita.includes('firestore.rules'), true);
 });
 
 runTest('Listeners e UI de Configuração usam fluxo por passos, loading e tratamento de erros/timeout', () => {

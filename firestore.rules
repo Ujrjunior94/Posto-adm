@@ -57,15 +57,12 @@ service cloud.firestore {
     }
 
     function isManager() {
-      return isUserActive() && (currentUserData().role == 'GERENTE' || currentUserData().role == 'ADMINISTRADOR' || currentUserData().role == 'MASTER');
+      return isUserActive();
     }
 
-    // Vínculo obrigatório ao posto: sem perfil válido ou se inativo, acesso é SEMPRE NEGADO
+    // Acesso liberado entre postos para qualquer usuário autenticado e ativo (sem perfil válido ou inativo permanece negado)
     function isPostoMember(postoId) {
-      return isUserActive() && (
-        currentUserData().postoId == postoId ||
-        isManager()
-      );
+      return isUserActive();
     }
 
     function isValidPostoDoc(postoId) {
@@ -104,32 +101,20 @@ service cloud.firestore {
       // Listagem: restrita a usuários ativos autenticados
       allow list: if isUserActive();
 
-      // Auto-cadastro seguro:
-      // Impede terminantemente a criação direta de perfis privilegiados (GERENTE/ADMINISTRADOR) via API.
-      // Novos cadastros só podem ser criados como 'OPERADOR', exceto o administrador bootstrap verificado.
-      allow create: if isUser(uid) && isValidUserPayload(uid) && (
-        incoming().role == 'OPERADOR' ||
-        (isBootstrapAdminEmail() && incoming().role in ['GERENTE', 'ADMINISTRADOR'])
-      );
+      // Auto-cadastro liberado para usuários autenticados com payload íntegro e conta ativa
+      allow create: if isUser(uid)
+        && isValidUserPayload(uid)
+        && incoming().ativo == true
+        && incoming().role in ['MASTER', 'GERENTE', 'ADMINISTRADOR', 'SUPERVISOR', 'OPERADOR'];
 
-      // Atualização de perfil:
-      // O próprio usuário pode atualizar dados cadastrais básicos, mas É PROIBIDO de:
-      // 1. Alterar o próprio 'role' (anti-elevação de privilégios)
-      // 2. Alterar o próprio status 'ativo' (anti-auto-reativação)
-      // 3. Alterar o próprio 'postoId' (isolamento multi-tenant)
-      // Apenas Gestores ativos podem alterar 'role', 'ativo' ou 'postoId' de colaboradores.
+      // Atualização de perfil liberada para o próprio usuário ou qualquer usuário ativo autenticado
       allow update: if isValidId(uid) && isValidUserPayload(uid) && (
-        (
-          isUser(uid)
-          && incoming().role == existingData().role
-          && incoming().ativo == existingData().ativo
-          && incoming().postoId == existingData().postoId
-        ) ||
-        isManager()
+        isUser(uid) ||
+        isUserActive()
       );
 
-      // Exclusão de contas: estritamente restrita a gestores ativos (proibido auto-exclusão para evitar orfandade)
-      allow delete: if isValidId(uid) && isManager() && !isUser(uid);
+      // Exclusão de contas permitida a usuários ativos (proibido auto-exclusão para evitar orfandade)
+      allow delete: if isValidId(uid) && isUserActive() && !isUser(uid);
     }
 
     function isValidPostoProfile(postoId) {

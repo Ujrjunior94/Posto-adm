@@ -46,6 +46,7 @@ export interface ScheduleAnalysisOptions {
   mimeType?: string;
   mesAnoReferencia?: string;
   signal?: AbortSignal;
+  funcionariosCadastrados?: any[];
 }
 
 export interface ScheduleAnalysisResult {
@@ -351,5 +352,4 @@ REGRAS DE LEITURA DA IMAGEM:
 }
 
 export const openRouterProvider = new OpenRouterProvider();
-export { DeepSeekProvider, defaultDeepSeekProvider } from './ai/deepseekProvider';
 export const defaultAIProvider: AIProvider = openRouterProvider;

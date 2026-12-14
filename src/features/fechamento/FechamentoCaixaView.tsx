@@ -13,6 +13,12 @@ import {
 } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatarMoeda } from '../../utils/calculations';
+import { calcularPrecoEfetivoBico, formatarPrecoLitro } from '../../utils/pricing';
+import {
+  obterEncerranteInicialBico,
+  ordenarBicosCrescente,
+  ordenarFechamentosMaisRecentes,
+} from '../../utils/fechamentoBicos';
 import {
   exportarFechamentoCaixaPDF,
   exportarRelatorioFechamentosPDF,
@@ -28,17 +34,13 @@ import {
   Banknote,
   Eye,
   AlertTriangle,
-  CheckCircle2,
   Receipt,
   TrendingDown,
-  TrendingUp,
-  CreditCard,
-  QrCode,
-  Building2,
   Printer,
   Download,
   Edit2,
   Trash2,
+  X,
 } from 'lucide-react';
 
 const repoOcorrencia = new PostoSubcollectionRepository<OcorrenciaCaixa>('ocorrenciasCaixa');
@@ -65,13 +67,16 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 }) => {
   const { postoId, userProfile } = useAuth();
 
-  // Estados dos modais
+  // Estados dos modais e avisos inline
   const [isModalNovoFechamento, setIsModalNovoFechamento] = useState(false);
   const [fechamentoParaEditar, setFechamentoParaEditar] = useState<FechamentoCaixa | null>(null);
   const [isModalDetalhes, setIsModalDetalhes] = useState(false);
   const [autoPrintModal, setAutoPrintModal] = useState(false);
   const [isModalOcorrencia, setIsModalOcorrencia] = useState(false);
   const [selectedFechamento, setSelectedFechamento] = useState<FechamentoCaixa | null>(null);
+  const [fechamentoParaExcluir, setFechamentoParaExcluir] = useState<FechamentoCaixa | null>(null);
+  const [excluindoFechamento, setExcluindoFechamento] = useState(false);
+  const [avisoInline, setAvisoInline] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null);
 
   // Filtros de listagem
   const [busca, setBusca] = useState('');
@@ -86,9 +91,35 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   const [obsOcorrencia, setObsOcorrencia] = useState('');
   const [salvandoOcorrencia, setSalvandoOcorrencia] = useState(false);
 
+  // Fechamentos ordenados do mais recente ao mais antigo
+  const fechamentosOrdenados = useMemo(
+    () => ordenarFechamentosMaisRecentes(fechamentos),
+    [fechamentos]
+  );
+
+  // Bicos ordenados em ordem crescente e atualizados dinamicamente com o último encerrante e preço efetivo
+  const bicosOrdenadosDinamicos = useMemo(() => {
+    return ordenarBicosCrescente(bicos).map((bico) => {
+      const precoInfo = calcularPrecoEfetivoBico(bico);
+      const encerranteAtual = obterEncerranteInicialBico(bico, fechamentosOrdenados);
+      return {
+        ...bico,
+        precoEfetivo: precoInfo.precoFinal,
+        temDesconto: precoInfo.temDesconto,
+        encerranteAtual,
+      };
+    });
+  }, [bicos, fechamentosOrdenados]);
+
+  // Mantém o fechamento selecionado em detalhes sempre atualizado em tempo real
+  const fechamentoDetalhesAtual = useMemo(() => {
+    if (!selectedFechamento) return null;
+    return fechamentos.find((f) => f.id === selectedFechamento.id) || selectedFechamento;
+  }, [selectedFechamento, fechamentos]);
+
   // Fechamentos filtrados
   const fechamentosFiltrados = useMemo(() => {
-    return fechamentos.filter((f) => {
+    return fechamentosOrdenados.filter((f) => {
       const matchBusca =
         !busca.trim() ||
         f.funcionarioNome?.toLowerCase().includes(busca.toLowerCase()) ||
@@ -101,7 +132,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
       return matchBusca && matchTurno && matchStatus;
     });
-  }, [fechamentos, busca, filtroTurno, filtroStatus]);
+  }, [fechamentosOrdenados, busca, filtroTurno, filtroStatus]);
 
   // Indicadores Consolidados
   const totalLitrosGeral = useMemo(() => {
@@ -190,10 +221,14 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
       setIsModalOcorrencia(false);
       setSelectedFechamento(null);
+      setAvisoInline(null);
       await onReload();
     } catch (err) {
       console.error('Erro ao registrar ocorrência:', err);
-      alert('Erro ao registrar ocorrência.');
+      setAvisoInline({
+        tipo: 'erro',
+        texto: 'Não foi possível registrar a ocorrência no servidor. Tente novamente.',
+      });
     } finally {
       setSalvandoOcorrencia(false);
     }
@@ -202,26 +237,32 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   const handleImprimirComprovante = (fechamento?: FechamentoCaixa) => {
     const alvo =
       fechamento ||
-      selectedFechamento ||
-      (fechamentosFiltrados.length > 0 ? fechamentosFiltrados[0] : fechamentos[0]);
+      fechamentoDetalhesAtual ||
+      (fechamentosFiltrados.length > 0 ? fechamentosFiltrados[0] : fechamentosOrdenados[0]);
 
     if (!alvo) {
-      alert('Nenhum fechamento registrado para imprimir comprovante.');
+      setAvisoInline({
+        tipo: 'info',
+        texto: 'Nenhum fechamento registrado para imprimir comprovante.',
+      });
       return;
     }
 
+    setAvisoInline(null);
     setSelectedFechamento(alvo);
     setAutoPrintModal(true);
     setIsModalDetalhes(true);
   };
 
   const abrirDetalhes = (fechamento: FechamentoCaixa) => {
+    setAvisoInline(null);
     setSelectedFechamento(fechamento);
     setAutoPrintModal(false);
     setIsModalDetalhes(true);
   };
 
   const abrirOcorrenciaParaFechamento = (fechamento: FechamentoCaixa) => {
+    setAvisoInline(null);
     setSelectedFechamento(fechamento);
     setParticipantesSelecionados([fechamento.funcionarioId]);
     setIsModalDetalhes(false);
@@ -229,17 +270,47 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   };
 
   const handleEditarFechamento = (fechamento: FechamentoCaixa) => {
+    setAvisoInline(null);
     setFechamentoParaEditar(fechamento);
     setIsModalNovoFechamento(true);
   };
 
-  const handleExcluirFechamento = async (fechamento: FechamentoCaixa) => {
-    if (!window.confirm(`Deseja realmente excluir este Fechamento de Caixa (${fechamento.data.split('-').reverse().join('/')} - ${fechamento.turno})?`)) return;
-    await repoFechamento.delete(postoId, fechamento.id);
-    await onReload();
+  const handleExcluirFechamento = (fechamento: FechamentoCaixa) => {
+    setAvisoInline(null);
+    setFechamentoParaExcluir(fechamento);
+  };
+
+  const confirmarExclusaoFechamento = async () => {
+    if (!fechamentoParaExcluir) return;
+    setExcluindoFechamento(true);
+    try {
+      await repoFechamento.delete(postoId, fechamentoParaExcluir.id);
+      await registrarAuditoria(
+        postoId,
+        userProfile?.uid || 'anon',
+        userProfile?.nome || 'Operador',
+        'FECHAMENTO_CAIXA',
+        'FechamentoCaixa',
+        fechamentoParaExcluir.id,
+        'DELETE',
+        fechamentoParaExcluir as unknown as Record<string, unknown>,
+        null
+      );
+      setFechamentoParaExcluir(null);
+      await onReload();
+    } catch (err) {
+      console.error('Erro ao excluir fechamento:', err);
+      setAvisoInline({
+        tipo: 'erro',
+        texto: 'Não foi possível excluir este fechamento no momento. Tente novamente.',
+      });
+    } finally {
+      setExcluindoFechamento(false);
+    }
   };
 
   const handleFechamentoSalvo = (fechamento: FechamentoCaixa) => {
+    setAvisoInline(null);
     if (fechamento.tipoDiferenca === 'FALTA') {
       setSelectedFechamento(fechamento);
       setParticipantesSelecionados([fechamento.funcionarioId]);
@@ -249,6 +320,29 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
   return (
     <div className="space-y-6">
+      {avisoInline && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2 print:hidden ${
+            avisoInline.tipo === 'erro'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span className="font-semibold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            {avisoInline.texto}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAvisoInline(null)}
+            className="p-1 rounded hover:bg-black/5"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Banner Principal e Ação de Fechamento */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs print:hidden">
         <div>
@@ -271,9 +365,13 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             type="button"
             onClick={() => {
               if (fechamentosFiltrados.length === 0) {
-                alert('Nenhum fechamento para exportar no período filtrado.');
+                setAvisoInline({
+                  tipo: 'info',
+                  texto: 'Nenhum fechamento para exportar no período filtrado.',
+                });
                 return;
               }
+              setAvisoInline(null);
               exportarRelatorioFechamentosPDF(fechamentosFiltrados, busca || filtroTurno !== 'TODOS' ? `${filtroTurno}` : 'Geral');
             }}
             className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm rounded-xl transition shadow-2xs hover:shadow-xs"
@@ -391,6 +489,8 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             <option value="TODOS">Todos os Turnos</option>
             <option value="Manhã">Turno 1 — Manhã</option>
             <option value="Tarde">Turno 2 — Tarde</option>
+            <option value="Noite">Turno 3 — Noite</option>
+            <option value="Turno 4">Turno 4 — Posto 24h</option>
             <option value="Horista">Turno Horista</option>
             <option value="ADM">Turno ADM — Administrativo</option>
           </select>
@@ -406,6 +506,54 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             <option value="SOBRA">Com Sobra</option>
           </select>
         </div>
+      </div>
+
+      {/* Painel Dinâmico de Bicos em Ordem Crescente */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <h3 className="text-xs font-bold text-slate-800 uppercase flex items-center gap-2">
+            <Fuel className="w-4 h-4 text-emerald-600" />
+            Bicos da Pista em Ordem Crescente ({bicosOrdenadosDinamicos.length})
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Atualização automática conforme os fechamentos e preços cadastrados
+          </span>
+        </div>
+
+        {bicosOrdenadosDinamicos.length === 0 ? (
+          <div className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-lg p-3">
+            Nenhum bico cadastrado ainda. Ao abrir um novo fechamento você pode inicializar os bicos padrão ou cadastrá-los na configuração do posto.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {bicosOrdenadosDinamicos.map((bico) => (
+              <div
+                key={bico.id}
+                className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-slate-900">
+                    Bico {String(bico.numero).padStart(2, '0')}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    Lado {bico.lado}
+                  </span>
+                </div>
+                <div className="text-[11px] font-medium text-slate-700 truncate" title={bico.produto}>
+                  {bico.produto}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5 border-t border-slate-200">
+                  <span className="font-mono font-semibold text-emerald-700">
+                    {formatarPrecoLitro(bico.precoEfetivo, 2)}/L
+                  </span>
+                  <span className="font-mono" title="Encerrante atual">
+                    {bico.encerranteAtual > 0 ? `${bico.encerranteAtual.toFixed(1)} L` : '0,0 L'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Tabela do Histórico de Fechamentos */}
@@ -491,7 +639,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                       <span>•</span>
                       <span>Cartão: {formatarMoeda(rec.cartao)}</span>
                       <span>•</span>
-                      <span>Dinheiro: {formatarMoeda(rec.dinheiro)}</span>
+                      <span>Nota/Espécie: {formatarMoeda(rec.nota)}</span>
                     </div>
                   )}
 
@@ -736,7 +884,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
       {/* Modal Detalhes e Comprovante do Fechamento */}
       <ModalDetalhesFechamento
         isOpen={isModalDetalhes}
-        fechamento={selectedFechamento}
+        fechamento={fechamentoDetalhesAtual}
         autoPrint={autoPrintModal}
         onClose={() => {
           setIsModalDetalhes(false);
@@ -745,6 +893,44 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
         }}
         onAbrirOcorrencia={abrirOcorrenciaParaFechamento}
       />
+
+      {/* Modal Confirmação de Exclusão de Fechamento */}
+      {fechamentoParaExcluir && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Excluir Fechamento de Caixa?</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Confirma a exclusão do fechamento de{' '}
+                  <strong>{fechamentoParaExcluir.data.split('-').reverse().join('/')}</strong> ({fechamentoParaExcluir.turno})?
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={excluindoFechamento}
+                onClick={() => setFechamentoParaExcluir(null)}
+                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={excluindoFechamento}
+                onClick={confirmarExclusaoFechamento}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold disabled:opacity-50"
+              >
+                {excluindoFechamento ? 'Excluindo...' : 'Confirmar Exclusão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Ocorrência de Falta */}
       {isModalOcorrencia && selectedFechamento && (

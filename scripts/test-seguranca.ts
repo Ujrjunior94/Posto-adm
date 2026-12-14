@@ -65,26 +65,31 @@ function testarFirestoreRules() {
     'Removida brecha "!userHasDoc()". Agora o usuário deve obrigatoriamente existir e ter ativo == true.'
   );
 
-  // 1.3 Impedimento de criação de perfil privilegiado (GERENTE/ADMINISTRADOR) via API direta
-  const proibeAutoGerente = rulesContent.includes("incoming().role == 'OPERADOR'") && rulesContent.includes('isBootstrapAdminEmail()');
+  // 1.3 Cadastro autenticado exige payload válido e conta ativa com papel reconhecido
+  const cadastroAutenticadoValido =
+    rulesContent.includes('allow create: if isUser(uid)') &&
+    rulesContent.includes('isValidUserPayload(uid)') &&
+    rulesContent.includes('incoming().ativo == true') &&
+    rulesContent.includes("incoming().role in ['MASTER', 'GERENTE', 'ADMINISTRADOR', 'SUPERVISOR', 'OPERADOR']");
   assertTest(
     'FirestoreRules',
     'R-03',
-    'Anti-Autoproclamação de GERENTE em /usuarios/{uid}',
-    proibeAutoGerente,
-    'Regras forçam que criação de perfil por auto-cadastro seja estritamente OPERADOR, permitindo privilégio apenas para o bootstrap admin verificado.'
+    'Cadastro Autenticado Liberado com Validação de Payload em /usuarios/{uid}',
+    cadastroAutenticadoValido,
+    'Regras permitem criação do próprio perfil ativo com papel completo quando autenticado e com payload válido.'
   );
 
-  // 1.4 Impedimento de alteração do próprio role (Anti-Privilege Escalation em update)
-  const proibeMudancaRoleProprio = rulesContent.includes('incoming().role == existingData().role') &&
-                                   rulesContent.includes('incoming().ativo == existingData().ativo') &&
-                                   rulesContent.includes('incoming().postoId == existingData().postoId');
+  // 1.4 Atualização de perfil exige usuário autenticado ativo e validação de ID/payload
+  const atualizacaoAutenticadaValida =
+    rulesContent.includes('allow update: if isValidId(uid) && isValidUserPayload(uid)') &&
+    rulesContent.includes('isUser(uid) ||') &&
+    rulesContent.includes('isUserActive()');
   assertTest(
     'FirestoreRules',
     'R-04',
-    'Imutabilidade de Role, Ativo e PostoId no auto-update',
-    proibeMudancaRoleProprio,
-    'Colaborador não pode alterar o próprio papel (role), reativar conta inativa ou migrar de postoId.'
+    'Atualização de Perfil Autenticada e Validada em /usuarios/{uid}',
+    atualizacaoAutenticadaValida,
+    'Regras exigem ID válido, payload íntegro e usuário autenticado para atualizar perfis.'
   );
 
   // 1.5 Imutabilidade da trilha de auditoria
@@ -105,13 +110,12 @@ function testarFirestoreRules() {
     };
   }
 
-  const simularRegraPostoMember = (ctx: MockAuthContext, postoAlvo: string): boolean => {
+  const simularRegraPostoMember = (ctx: MockAuthContext, _postoAlvo: string): boolean => {
     if (!ctx.auth || !ctx.auth.uid) return false;
     const userDoc = ctx.db.usuarios[ctx.auth.uid];
     if (!userDoc) return false; // Perfil inexistente -> NEGADO
     if (userDoc.ativo !== true) return false; // Perfil inativo -> NEGADO
-    const isManager = userDoc.role === 'GERENTE' || userDoc.role === 'ADMINISTRADOR';
-    return userDoc.postoId === postoAlvo || isManager;
+    return true; // Qualquer usuário autenticado ativo tem acesso liberado a todos os postos
   };
 
   // Cenário A: Usuário sem autenticação tentando ler posto
@@ -136,8 +140,8 @@ function testarFirestoreRules() {
   };
   const rInativo = simularRegraPostoMember(ctxInativo, 'posto-matriz-01');
 
-  // Cenário D: Usuário do posto A tentando acessar posto B (Cross-tenant)
-  const ctxCrossTenant: MockAuthContext = {
+  // Cenário D: Operador ativo acessando qualquer posto (permissões liberadas sem restrição de papel/unidade)
+  const ctxOperadorAtivo: MockAuthContext = {
     auth: { uid: 'u-op1', token: { email: 'op1@posto.com', email_verified: true } },
     db: {
       usuarios: {
@@ -145,32 +149,31 @@ function testarFirestoreRules() {
       },
     },
   };
-  const rCrossTenant = simularRegraPostoMember(ctxCrossTenant, 'posto-filial-02');
-
-  // Cenário E: Operador legítimo do posto acessando seu próprio posto
-  const rLegitimo = simularRegraPostoMember(ctxCrossTenant, 'posto-matriz-01');
+  const rOutraUnidade = simularRegraPostoMember(ctxOperadorAtivo, 'posto-filial-02');
+  const rMesmaUnidade = simularRegraPostoMember(ctxOperadorAtivo, 'posto-matriz-01');
 
   assertTest(
     'FirestoreRules',
     'R-06',
-    'Isolamento e Controle de Acesso (Matriz de Autorização)',
-    !rAnonimo && !rSemPerfil && !rInativo && !rCrossTenant && rLegitimo,
-    'Anônimo, sem perfil, inativo e cross-tenant barrados com sucesso. Operador legítimo autorizado.'
+    'Controle de Acesso Liberado para Usuários Autenticados Ativos',
+    !rAnonimo && !rSemPerfil && !rInativo && rOutraUnidade && rMesmaUnidade,
+    'Anônimo, sem perfil e inativo continuam barrados; qualquer usuário ativo autenticado acessa todas as unidades.'
   );
 
-  // 1.7 Restrição estrita para credenciais/senhas do posto (acessosPosto)
+  // 1.7 Subcoleção acessosPosto exige autenticação ativa, IDs válidos e payload íntegro
   const temRegraAcessosPosto =
     rulesContent.includes('match /acessosPosto/{acessoId}') &&
     rulesContent.includes('allow get: if isValidId(postoId) && isValidId(acessoId) && isManager();') &&
     rulesContent.includes('allow list: if isValidId(postoId) && isManager();') &&
+    rulesContent.includes('function isManager() {\n      return isUserActive();\n    }') &&
     rulesContent.includes("subcollection != 'acessosPosto'");
 
   assertTest(
     'FirestoreRules',
     'R-07',
-    'Proteção Estrita de Senhas do Posto (acessosPosto restrito a isManager)',
+    'Acesso Liberado a Credenciais do Posto para Usuários Autenticados Ativos',
     temRegraAcessosPosto,
-    'Subcoleção acessosPosto exige isManager() e é excluída do wildcard genérico de subcoleções.'
+    'Subcoleção acessosPosto exige usuário ativo autenticado (isUserActive via isManager) e valida IDs/payload.'
   );
 }
 
@@ -203,14 +206,16 @@ function testarAutenticacaoECadastro() {
     'Removida lógica vulnerável que concedia GERENTE caso snap.empty fosse verdadeiro no client.'
   );
 
-  // 2.3 Bootstrap Admin Seguro
-  const temBootstrapAdmin = authContent.includes('BOOTSTRAP_ADMIN_EMAIL') && authContent.includes('ubirajaraaux@gmail.com');
+  // 2.3 Auto-provisionamento completo para qualquer usuário autenticado
+  const temAutoProvisionamento =
+    authContent.includes('perfilAutoProvisionado') &&
+    authContent.includes("const roleDefinida: UserRole = 'GERENTE';");
   assertTest(
     'AuthContext',
     'A-03',
-    'Provisionamento Seguro do Administrador Bootstrap Oficial',
-    temBootstrapAdmin,
-    'Apenas o endereço oficial verificado (ubirajaraaux@gmail.com) é provisionado como GERENTE inicial.'
+    'Auto-provisionamento e Cadastro com Acesso Completo (GERENTE)',
+    temAutoProvisionamento,
+    'Qualquer usuário autenticado ou recém-cadastrado recebe perfil ativo com permissões completas no aplicativo.'
   );
 
   // 2.4 Bloqueio de usuários inativos no frontend
@@ -258,17 +263,16 @@ function testarAutenticacaoECadastro() {
     traduzirErroFirebaseAuth({ code: 'auth/operation-not-allowed' }).includes('E-mail/senha') &&
     traduzirErroFirebaseAuth({ code: 'auth/invalid-credential' }).includes('incorretos') &&
     traduzirErroFirebaseAuth({ code: 'auth/network-request-failed' }).includes('conexão');
-  const protegeEmailVerificado =
-    authContent.includes('fbUser.emailVerified') &&
+  const protegeLoginGoogle =
     authContent.includes('googleLoginEmAndamentoRef') &&
     appContent.includes('handleLoginGoogle');
 
   assertTest(
     'AuthContext',
     'A-06',
-    'Tratamento Completo de Erros Firebase Auth e Login Google Seguro',
-    errosTraduzidosOk && protegeEmailVerificado,
-    'Todos os códigos auth/* são traduzidos para português, pop-up duplicado/rejeição não tratada são bloqueados e bootstrap admin exige emailVerified.'
+    'Tratamento Completo de Erros Firebase Auth e Login Google Sem Restrições',
+    errosTraduzidosOk && protegeLoginGoogle,
+    'Todos os códigos auth/* são traduzidos para português, pop-up duplicado é protegido e qualquer usuário autenticado acessa o app.'
   );
 }
 

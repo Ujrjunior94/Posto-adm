@@ -191,6 +191,8 @@ export interface RegistroImportadoReconhecido {
   folgaComAsterisco?: boolean;
   diaSemanaLido?: string | null;
   alertaData?: string | null;
+  cargoSugerido?: string | null;
+  setorSugerido?: string | null;
 }
 
 export interface ResultadoImportacaoEscala {

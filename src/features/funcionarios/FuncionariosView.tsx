@@ -34,7 +34,7 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
   const [observacoes, setObservacoes] = useState('');
   const [erroMsg, setErroMsg] = useState('');
 
-  const podeGerenciar = userProfile?.role === 'MASTER' || userProfile?.role === 'GERENTE' || userProfile?.role === 'SUPERVISOR';
+  const podeGerenciar = Boolean(userProfile);
 
   const normalizarTurnoFuncionario = (t?: string) => {
     const val = (t || '').toLowerCase();

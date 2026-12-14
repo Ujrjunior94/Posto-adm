@@ -34,7 +34,7 @@
     },
     "acessoPosto": {
       "title": "AcessoPostoCredencial",
-      "description": "Credenciais de acesso a sistemas do posto (acesso restrito a gerentes/administradores)",
+      "description": "Credenciais de acesso a sistemas do posto (acesso para usuários autenticados ativos)",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
@@ -287,7 +287,7 @@
     },
     "/postos/{postoId}/acessosPosto/{acessoId}": {
       "schema": { "$ref": "#/entities/acessoPosto" },
-      "description": "Credenciais de sistemas do posto (leitura e escrita restritas a gerentes)"
+      "description": "Credenciais de sistemas do posto (leitura e escrita liberadas para usuários autenticados ativos)"
     },
     "/postos/{postoId}/funcionarios/{funcionarioId}": {
       "schema": { "$ref": "#/entities/funcionario" },

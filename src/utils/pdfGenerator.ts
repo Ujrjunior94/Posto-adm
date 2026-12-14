@@ -9,6 +9,7 @@ import {
   Funcionario,
 } from '../types';
 import { formatarMoeda } from './calculations';
+import { ordenarEncerrantesBicosCrescente } from './fechamentoBicos';
 
 export interface DadosPostoEmissao {
   nomePosto?: string;
@@ -485,6 +486,7 @@ export const exportarFechamentoCaixaPDF = (
 
   // Tabela de Encerrantes e Vendas por Bico (se existirem)
   if (fechamento.encerrantesBicos && fechamento.encerrantesBicos.length > 0) {
+    const encerrantesOrdenados = ordenarEncerrantesBicosCrescente(fechamento.encerrantesBicos);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
@@ -494,8 +496,8 @@ export const exportarFechamentoCaixaPDF = (
       startY: currentY + 2,
       theme: 'grid',
       head: [['Bico / Bomba', 'Produto / Combustível', 'Encerr. Inicial', 'Encerr. Final', 'Aferição (L)', 'Litros Líquidos', 'Preço (R$)', 'Total (R$)']],
-      body: fechamento.encerrantesBicos.map((b) => [
-        `Bico ${b.numeroBico} (${b.bomba || 'Bomba'})`,
+      body: encerrantesOrdenados.map((b) => [
+        `Bico ${String(b.numeroBico).padStart(2, '0')} (${b.bomba || 'Bomba'})`,
         b.produto,
         b.encerranteInicial.toFixed(2),
         b.encerranteFinal.toFixed(2),
@@ -511,9 +513,9 @@ export const exportarFechamentoCaixaPDF = (
           '',
           '',
           '',
-          formatarLitros(fechamento.totalLitrosBicos || fechamento.encerrantesBicos.reduce((s, x) => s + x.litrosVendidos, 0)),
+          formatarLitros(fechamento.totalLitrosBicos || encerrantesOrdenados.reduce((s, x) => s + x.litrosVendidos, 0)),
           '',
-          formatarMoeda(fechamento.totalVendasBicos || fechamento.encerrantesBicos.reduce((s, x) => s + x.valorTotal, 0)),
+          formatarMoeda(fechamento.totalVendasBicos || encerrantesOrdenados.reduce((s, x) => s + x.valorTotal, 0)),
         ],
       ],
       headStyles: { fillColor: [15, 23, 42], fontSize: 7.5, fontStyle: 'bold', halign: 'center' },

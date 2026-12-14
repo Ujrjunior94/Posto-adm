@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { FechamentoCaixa } from '../../types';
 import { formatarMoeda } from '../../utils/calculations';
 import { exportarFechamentoCaixaPDF } from '../../utils/pdfGenerator';
+import { ordenarEncerrantesBicosCrescente } from '../../utils/fechamentoBicos';
 import {
   X,
   Printer,
@@ -36,13 +37,7 @@ export const ModalDetalhesFechamento: React.FC<ModalDetalhesFechamentoProps> = (
   onClose,
   onAbrirOcorrencia,
 }) => {
-  if (!isOpen || !fechamento) return null;
-
-  const handleImprimir = () => {
-    window.print();
-  };
-
-  // Disparo automático da caixa de diálogo de impressão se solicitado
+  // Disparo automático da caixa de diálogo de impressão se solicitado (sempre antes de retornos condicionais)
   useEffect(() => {
     if (isOpen && fechamento && autoPrint) {
       const timer = setTimeout(() => {
@@ -52,7 +47,16 @@ export const ModalDetalhesFechamento: React.FC<ModalDetalhesFechamentoProps> = (
     }
   }, [isOpen, fechamento, autoPrint]);
 
+  if (!isOpen || !fechamento) return null;
+
+  const handleImprimir = () => {
+    window.print();
+  };
+
   const rec = fechamento.recolhimento;
+  const encerrantesOrdenados = ordenarEncerrantesBicosCrescente(
+    fechamento.encerrantesBicos || []
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0 print:m-0 print:overflow-visible print:w-full print:block">
@@ -143,7 +147,7 @@ export const ModalDetalhesFechamento: React.FC<ModalDetalhesFechamentoProps> = (
               1. Apuração por Encerrante dos Bicos
             </h4>
 
-            {fechamento.encerrantesBicos && fechamento.encerrantesBicos.length > 0 ? (
+            {encerrantesOrdenados.length > 0 ? (
               <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
@@ -159,7 +163,7 @@ export const ModalDetalhesFechamento: React.FC<ModalDetalhesFechamentoProps> = (
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {fechamento.encerrantesBicos.map((b) => (
+                    {encerrantesOrdenados.map((b) => (
                       <tr key={b.bicoId} className="hover:bg-slate-50">
                         <td className="py-2 px-3 font-semibold text-slate-900">
                           Bico {b.numeroBico} ({b.lado})

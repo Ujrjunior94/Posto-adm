@@ -83,12 +83,12 @@ export function isFirestorePermissionDenied(error: unknown): boolean {
 export function formatarErroFirestorePtBr(error: unknown, contexto?: string): string {
   if (isFirestorePermissionDenied(error)) {
     if (contexto === 'acessosPosto-leitura') {
-      return 'Sem permissão no Firestore para ler as credenciais deste posto (permission-denied). Isso ocorre quando as regras atualizadas de firestore.rules (coleção acessosPosto) ainda não foram implantadas no projeto Firebase ou quando o perfil atual não é de gerente/administrador ativo.';
+      return 'Sem permissão no Firestore para ler as credenciais deste posto (permission-denied). Confirme que você está autenticado e que as regras atualizadas de firestore.rules já foram implantadas no projeto Firebase.';
     }
     if (contexto === 'acessosPosto-escrita') {
-      return 'Sem permissão no Firestore para salvar ou remover credenciais do posto (permission-denied). Confirme que seu perfil ativo é GERENTE/ADMINISTRADOR e que as regras atualizadas de firestore.rules já foram implantadas no Firebase.';
+      return 'Sem permissão no Firestore para salvar ou remover credenciais do posto (permission-denied). Confirme que você está autenticado e que as regras atualizadas de firestore.rules já foram implantadas no Firebase.';
     }
-    return 'Permissão insuficiente no Firestore para concluir esta operação. Verifique seu perfil de acesso e a implantação das regras de segurança.';
+    return 'Permissão insuficiente no Firestore para concluir esta operação. Verifique sua sessão e a implantação das regras de segurança.';
   }
 
   const msg = error instanceof Error ? error.message : String(error || '');

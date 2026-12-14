@@ -25,7 +25,6 @@ import {
   registrarAuditoria,
   isFirestorePermissionDenied,
 } from './repositories/firestoreRepository';
-import { isUsuarioGestorPosto } from './utils/postoConfigValidation';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { FuncionariosView } from './features/funcionarios/FuncionariosView';
 import { PlannerView } from './features/planner/PlannerView';
@@ -282,7 +281,7 @@ const MainApp: React.FC = () => {
   const [registrosLMC, setRegistrosLMC] = useState<LMCRegistro[]>([]);
 
   const carregandoEstrutura = carregandoTanques || carregandoBicos;
-  const podeGerir = isUsuarioGestorPosto(userProfile?.role);
+  const podeGerir = Boolean(userProfile);
   const abaSecundariaAtiva = MENU_SECONDARY_ITEMS.some((i) => i.id === activeTab);
 
   // Turno operacional ao vivo baseado no relógio (Turno 1 = Manhã, Turno 2 = Tarde)
@@ -330,7 +329,7 @@ const MainApp: React.FC = () => {
     setEscalasImportadas(obterOuAtual(10, escalasImportadas));
     setPostoPerfil(obterOuAtual(11, postoPerfil));
 
-    if (isUsuarioGestorPosto(userProfile?.role)) {
+    if (userProfile) {
       repoPostoPerfil.listAll().then(setPostosDisponiveis).catch(() => {});
     }
   };
@@ -460,11 +459,7 @@ const MainApp: React.FC = () => {
     const unLMC = repoLMC.subscribe(postoId, setRegistrosLMC, lidarErroListener('lmc'));
     const unPerfil = repoPostoPerfil.subscribe(postoId, setPostoPerfil, lidarErroListener('postoPerfil'));
 
-    if (isUsuarioGestorPosto(userProfile.role)) {
-      repoPostoPerfil.listAll().then(setPostosDisponiveis).catch(() => {});
-    } else {
-      setPostosDisponiveis([]);
-    }
+    repoPostoPerfil.listAll().then(setPostosDisponiveis).catch(() => {});
 
     return () => {
       unFunc();
@@ -742,7 +737,7 @@ const MainApp: React.FC = () => {
 
               <div className="p-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl text-[11px] text-slate-400">
                 <span>
-                  Não precisa de e-mail: informe apenas um nome de usuário e senha. Novos acessos ingressam como Operador.
+                  Não precisa de e-mail: informe apenas um nome de usuário e senha para criar seu acesso completo.
                 </span>
               </div>
 

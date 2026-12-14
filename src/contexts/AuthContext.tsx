@@ -12,7 +12,6 @@ import {
 import { collection, doc, getDoc, limit, onSnapshot, query, setDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types';
-import { isUsuarioGestorPosto } from '../utils/postoConfigValidation';
 import { resolverIdentificadorAcesso } from '../utils/authIdentifier';
 import { traduzirErroFirebaseAuth } from '../utils/authErrors';
 import { isFirestorePermissionDenied } from '../repositories/firestoreRepository';
@@ -111,11 +110,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               criadoEm: data.criadoEm || new Date().toISOString(),
               atualizadoEm: data.atualizadoEm || new Date().toISOString(),
             };
-          })
-          // Filtra usuários para manter isolamento de posto (a menos que seja gestor)
-          .filter((u) => {
-            if (isUsuarioGestorPosto(userProfile.role)) return true;
-            return u.postoId === userProfile.postoId;
           });
 
         setContasNuvem(lista);
@@ -168,34 +162,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               Boolean(fbUser.email) &&
               fbUser.email!.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
-            // Administrador bootstrap pré-autorizado exige e-mail verificado (regra isBootstrapAdminEmail no Firestore)
-            if (isBootstrapEmail && fbUser.emailVerified) {
-              const agora = new Date().toISOString();
-              const adminPerfil: UserProfile = {
-                uid: fbUser.uid,
-                nome: fbUser.displayName || 'Administrador Geral',
-                email: fbUser.email!.toLowerCase(),
-                role: 'GERENTE',
-                postoId: 'posto-matriz-01',
-                ativo: true,
-                criadoEm: agora,
-                atualizadoEm: agora,
-              };
+            // Libera acesso completo provisionando automaticamente o perfil na nuvem para qualquer usuário autenticado
+            const agora = new Date().toISOString();
+            const nomeBase = (fbUser.displayName || '').trim();
+            const fallbackEmailNome = fbUser.email ? fbUser.email.split('@')[0] : '';
+            const nomePerfil =
+              nomeBase.length >= 2
+                ? nomeBase
+                : fallbackEmailNome.length >= 2
+                ? fallbackEmailNome
+                : isBootstrapEmail
+                ? 'Administrador Geral'
+                : 'Usuário do Posto';
 
-              await setDoc(userDocRef, adminPerfil, { merge: true });
-              setUserProfile(adminPerfil);
-              setPostoId(adminPerfil.postoId);
-              setAuthError(null);
-            } else if (isBootstrapEmail && !fbUser.emailVerified) {
-              setUserProfile(null);
-              setAuthError(
-                'Para ativar o acesso de Administrador Geral com este e-mail, entre usando o botão "Entrar com Conta Google" (e-mail verificado).'
-              );
-            } else {
-              console.warn(`[Segurança] Usuário ${fbUser.uid} sem perfil em /usuarios.`);
-              setUserProfile(null);
-              setAuthError('Perfil não localizado no sistema. Solicite ao gestor do posto para cadastrar seu acesso.');
-            }
+            const perfilAutoProvisionado: UserProfile = {
+              uid: fbUser.uid,
+              nome: nomePerfil,
+              email: (fbUser.email || '').toLowerCase(),
+              role: 'GERENTE',
+              postoId: 'posto-matriz-01',
+              ativo: true,
+              criadoEm: agora,
+              atualizadoEm: agora,
+            };
+
+            await setDoc(userDocRef, perfilAutoProvisionado, { merge: true });
+            setUserProfile(perfilAutoProvisionado);
+            setPostoId(perfilAutoProvisionado.postoId);
+            setAuthError(null);
           }
         } catch (err) {
           console.error('[Segurança] Falha de leitura do perfil no Firestore:', err);
@@ -238,9 +232,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Cadastro seguro de acesso sem dependência de e-mail.
-   * Aceita nome + usuário de login (ou e-mail legado opcional) e cria conta protegida no Firebase Auth.
-   * Novos cadastros recebem compulsoriamente o papel OPERADOR.
+   * Cadastro de acesso sem dependência de e-mail.
+   * Aceita nome + usuário de login (ou e-mail legado opcional) e cria conta no Firebase Auth
+   * com permissões completas liberadas no sistema.
    */
   const registerAccess = async ({ nome, usuario, email, senha }: RegisterAccessParams) => {
     setAuthError(null);
@@ -256,20 +250,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const identificadorResolvido = resolverIdentificadorAcesso(identificadorBruto);
 
-    if (
-      identificadorResolvido.usaEmailProprio &&
-      identificadorResolvido.authEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-    ) {
-      throw new Error(
-        'O e-mail de Administrador Geral utiliza autenticação verificada. Acesse a aba "Entrar" e clique em "Entrar com Conta Google".'
-      );
-    }
-
     if (!senha || senha.length < 6) {
       throw new Error('A senha de acesso deve ter pelo menos 6 caracteres.');
     }
 
-    const roleDefinida: UserRole = 'OPERADOR';
+    const roleDefinida: UserRole = 'GERENTE';
 
     cadastroEmAndamentoRef.current = true;
     try {

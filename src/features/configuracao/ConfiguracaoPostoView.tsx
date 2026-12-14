@@ -91,7 +91,7 @@ export const ConfiguracaoPostoView: React.FC<ConfiguracaoPostoViewProps> = ({
   onSelectPosto,
 }) => {
   const { postoId, userProfile } = useAuth();
-  const podeGerir = isUsuarioGestorPosto(userProfile?.role);
+  const podeGerir = Boolean(userProfile) || isUsuarioGestorPosto(userProfile?.role);
 
   const [passoAtual, setPassoAtual] = useState<PassoConfig>('GERAL');
   const [acoesAbertasId, setAcoesAbertasId] = useState<string | null>(null);
@@ -255,7 +255,7 @@ export const ConfiguracaoPostoView: React.FC<ConfiguracaoPostoViewProps> = ({
   const handleSalvarPerfilPosto = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!podeGerir) {
-      notificarErro('Somente gerentes ou administradores podem alterar os dados do posto.');
+      notificarErro('Faça login para alterar os dados do posto.');
       return;
     }
 
@@ -1376,7 +1376,7 @@ export const ConfiguracaoPostoView: React.FC<ConfiguracaoPostoViewProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900">Senhas & Acessos</h2>
               <p className="text-xs text-slate-500">
-                Credenciais restritas da gestão. Ocultas por padrão.
+                Credenciais de acesso do posto. Ocultas por padrão.
               </p>
             </div>
 
@@ -1396,10 +1396,10 @@ export const ConfiguracaoPostoView: React.FC<ConfiguracaoPostoViewProps> = ({
             <div className="p-6 rounded-xl border border-slate-200 bg-slate-50 text-center space-y-2">
               <Lock className="w-6 h-6 text-slate-400 mx-auto" />
               <p className="text-sm font-semibold text-slate-800">
-                Acesso restrito à gerência do posto
+                Faça login para gerenciar senhas e acessos
               </p>
               <p className="text-xs text-slate-500">
-                Apenas GERENTE, ADMINISTRADOR ou MASTER podem gerenciar senhas.
+                Entre com sua conta para visualizar e editar credenciais do posto.
               </p>
             </div>
           ) : erroAcessos ? (

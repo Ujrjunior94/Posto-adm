@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FechamentoCaixa,
   ItemEncerranteBico,
@@ -12,6 +12,12 @@ import {
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { formatarMoeda } from '../../utils/calculations';
 import {
+  CamposEditadosBicoMap,
+  ordenarEncerrantesBicosCrescente,
+  recalcularItemEncerrante,
+  sincronizarItensBicosDinamicamente,
+} from '../../utils/fechamentoBicos';
+import {
   Fuel,
   CreditCard,
   QrCode,
@@ -22,7 +28,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   X,
-  Plus,
   ArrowRight,
   Calculator,
   UserCheck,
@@ -31,15 +36,6 @@ import {
 
 const repoFechamento = new PostoSubcollectionRepository<FechamentoCaixa>('fechamentos');
 const repoBicos = new PostoSubcollectionRepository<Bico>('bicos');
-
-const PRECOS_PADRAO: Record<string, number> = {
-  'Gasolina Comum': 5.89,
-  'Gasolina Aditivada': 6.15,
-  'Etanol Hidratado': 3.89,
-  'Diesel S10': 6.19,
-  'Diesel S500': 5.99,
-  GNV: 4.79,
-};
 
 interface ModalNovoFechamentoProps {
   isOpen: boolean;
@@ -81,9 +77,13 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   const [observacao, setObservacao] = useState('');
   const [outrasVendasPista, setOutrasVendasPista] = useState<number>(0);
   const [salvando, setSalvando] = useState(false);
+  const [erroForm, setErroForm] = useState('');
 
   // Itens dos Encerrantes dos Bicos
   const [itensBicos, setItensBicos] = useState<ItemEncerranteBico[]>([]);
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
+  const camposEditadosRef = useRef<CamposEditadosBicoMap>({});
+  const sessaoAbertaRef = useRef<string>('');
 
   // Itens Detalhados de Recolhimento
   const [pix, setPix] = useState<number>(0);
@@ -96,9 +96,23 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   const [outros, setOutros] = useState<number>(0);
   const [outrosDescricao, setOutrosDescricao] = useState<string>('');
 
-  // Inicialização inteligente dos bicos e leitura de encerrantes anteriores (ou carregamento para edição)
+  // Inicialização limpa na abertura do modal (novo ou edição) + reset de sessão ao fechar
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      sessaoAbertaRef.current = '';
+      camposEditadosRef.current = {};
+      setDraftInputs({});
+      setErroForm('');
+      return;
+    }
+
+    const chaveSessao = fechamentoParaEditar ? `edit:${fechamentoParaEditar.id}` : 'novo';
+    if (sessaoAbertaRef.current === chaveSessao) return;
+    sessaoAbertaRef.current = chaveSessao;
+    camposEditadosRef.current = {};
+    setDraftInputs({});
+    setErroForm('');
+    setAbaAtiva('BICOS');
 
     if (fechamentoParaEditar) {
       setDataFechamento(fechamentoParaEditar.data);
@@ -107,70 +121,96 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       setFuncionarioId(fechamentoParaEditar.funcionarioId);
       setObservacao(fechamentoParaEditar.observacao || '');
       setOutrasVendasPista(fechamentoParaEditar.outrasVendasPista || 0);
-      if (fechamentoParaEditar.encerrantesBicos && fechamentoParaEditar.encerrantesBicos.length > 0) {
-        setItensBicos(fechamentoParaEditar.encerrantesBicos);
+
+      const bicosSalvosOrdenados = ordenarEncerrantesBicosCrescente(
+        fechamentoParaEditar.encerrantesBicos || []
+      );
+      if (bicosSalvosOrdenados.length > 0) {
+        setItensBicos(
+          sincronizarItensBicosDinamicamente({
+            itensAtuais: bicosSalvosOrdenados.map((it) => recalcularItemEncerrante(it)),
+            bicosAtuais: bicos,
+            fechamentos,
+            camposEditados: camposEditadosRef.current,
+            modoEdicao: true,
+          })
+        );
+      } else {
+        setItensBicos(
+          sincronizarItensBicosDinamicamente({
+            itensAtuais: [],
+            bicosAtuais: bicos,
+            fechamentos,
+            camposEditados: camposEditadosRef.current,
+            modoEdicao: false,
+          })
+        );
       }
+
       const rec = fechamentoParaEditar.recolhimento;
-      if (rec) {
-        setPix(rec.pix || 0);
-        setCartao(rec.cartao || 0);
-        setNota(rec.nota || 0);
-        setDeposito(rec.deposito || 0);
-        setPixCnpj(rec.pixCnpj || 0);
-        setDespesa(rec.despesa || 0);
-        setDespesaDescricao(rec.despesaDescricao || '');
-        setOutros(rec.outros || 0);
-        setOutrosDescricao(rec.outrosDescricao || '');
-      }
+      setPix(rec?.pix || 0);
+      setCartao(rec?.cartao || 0);
+      setNota(rec?.nota || 0);
+      setDeposito(rec?.deposito || 0);
+      setPixCnpj(rec?.pixCnpj || 0);
+      setDespesa(rec?.despesa || 0);
+      setDespesaDescricao(rec?.despesaDescricao || '');
+      setOutros(rec?.outros || 0);
+      setOutrosDescricao(rec?.outrosDescricao || '');
       return;
     }
 
-    // Se houver bicos cadastrados, mapeia com encerrante inicial inteligente
-    if (bicos.length > 0) {
-      const lista: ItemEncerranteBico[] = bicos.map((b) => {
-        // Busca o último fechamento que registrou este bico para usar o encerrante final como inicial
-        let inicial = b.ultimoEncerrante || 0;
-        if (inicial === 0 && fechamentos.length > 0) {
-          for (const f of fechamentos) {
-            const achou = f.encerrantesBicos?.find((it) => it.bicoId === b.id);
-            if (achou && achou.encerranteFinal > 0) {
-              inicial = achou.encerranteFinal;
-              break;
-            }
-          }
-        }
+    // Novo fechamento: zera campos de sessão anterior e inicializa bicos em ordem crescente
+    setDataFechamento(new Date().toISOString().slice(0, 10));
+    setTurno('Turno 1 - Manhã (06h - 14h)');
+    setCaixaId('CX-01 (Pista Principal)');
+    const primeiroFunc = funcionarios.find((f) => f.status === 'ATIVO') || funcionarios[0];
+    setFuncionarioId(primeiroFunc?.id || '');
+    setObservacao('');
+    setOutrasVendasPista(0);
+    setPix(0);
+    setCartao(0);
+    setNota(0);
+    setDeposito(0);
+    setPixCnpj(0);
+    setDespesa(0);
+    setDespesaDescricao('');
+    setOutros(0);
+    setOutrosDescricao('');
 
-        const preco = b.precoLitro || PRECOS_PADRAO[b.produto] || 5.89;
+    setItensBicos(
+      sincronizarItensBicosDinamicamente({
+        itensAtuais: [],
+        bicosAtuais: bicos,
+        fechamentos,
+        camposEditados: camposEditadosRef.current,
+        modoEdicao: false,
+      })
+    );
+  }, [isOpen, fechamentoParaEditar]);
 
-        return {
-          bicoId: b.id,
-          numeroBico: b.numero,
-          bomba: b.bomba,
-          produto: b.produto,
-          lado: b.lado,
-          encerranteInicial: inicial,
-          encerranteFinal: inicial, // Inicialmente igual, aguardando digitação do operador
-          afericaoLitros: 0,
-          litrosVendidos: 0,
-          precoLitro: preco,
-          valorTotal: 0,
-          precoBase: b.precoBase || preco,
-          temDesconto: b.temDesconto,
-          tipoDesconto: b.tipoDesconto,
-          valorDesconto: b.valorDesconto,
-          motivoDesconto: b.motivoDesconto,
-        };
-      });
-
-      setItensBicos(lista);
-    } else {
-      setItensBicos([]);
-    }
-
-    if (!funcionarioId && funcionarios.length > 0) {
-      setFuncionarioId(funcionarios[0].id);
-    }
+  // Atualização dinâmica em tempo real quando bicos ou fechamentos mudam na nuvem sem apagar o que o usuário digitou
+  useEffect(() => {
+    if (!isOpen) return;
+    setItensBicos((prev) =>
+      sincronizarItensBicosDinamicamente({
+        itensAtuais: prev,
+        bicosAtuais: bicos,
+        fechamentos,
+        camposEditados: camposEditadosRef.current,
+        modoEdicao: Boolean(fechamentoParaEditar),
+      })
+    );
   }, [isOpen, bicos, fechamentos, fechamentoParaEditar]);
+
+  // Garante seleção automática de funcionário caso a lista carregue após a abertura do modal
+  useEffect(() => {
+    if (!isOpen || fechamentoParaEditar) return;
+    if (!funcionarioId && funcionarios.length > 0) {
+      const primeiroFunc = funcionarios.find((f) => f.status === 'ATIVO') || funcionarios[0];
+      if (primeiroFunc) setFuncionarioId(primeiroFunc.id);
+    }
+  }, [isOpen, fechamentoParaEditar, funcionarioId, funcionarios]);
 
   // Frentistas escalados no mesmo dia e turno
   const escaladosNoTurno = useMemo(() => {
@@ -181,22 +221,47 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     });
   }, [funcionarios, escalas, dataFechamento]);
 
-  // Atualização de encerrante de um bico específico
-  const handleAtualizarBico = (
-    index: number,
+  // Atualização dinâmica de encerrante ou preço de um bico específico
+  const handleAtualizarBicoInput = (
+    bicoId: string,
     campo: 'encerranteInicial' | 'encerranteFinal' | 'afericaoLitros' | 'precoLitro',
-    valor: number
+    rawValue: string
   ) => {
-    setItensBicos((prev) => {
-      const copia = [...prev];
-      const item = { ...copia[index], [campo]: Math.max(0, valor || 0) };
+    const key = `${bicoId}:${campo}`;
+    setDraftInputs((prev) => ({ ...prev, [key]: rawValue }));
 
-      const diferencaLitros = Math.max(0, item.encerranteFinal - item.encerranteInicial);
-      const afericao = item.afericaoLitros || 0;
-      item.litrosVendidos = Math.round(Math.max(0, diferencaLitros - afericao) * 100) / 100;
-      item.valorTotal = Math.round(item.litrosVendidos * item.precoLitro * 100) / 100;
+    const normalizado = rawValue.replace(',', '.').trim();
+    const valorNumerico = normalizado === '' ? 0 : parseFloat(normalizado);
+    const numeroLimpo = Number.isFinite(valorNumerico) ? Math.max(0, valorNumerico) : 0;
 
-      copia[index] = item;
+    camposEditadosRef.current[bicoId] = {
+      ...(camposEditadosRef.current[bicoId] || {}),
+      [campo]: true,
+    };
+    setErroForm('');
+
+    setItensBicos((prev) =>
+      ordenarEncerrantesBicosCrescente(
+        prev.map((item) => {
+          if (item.bicoId !== bicoId) return item;
+          return recalcularItemEncerrante({
+            ...item,
+            [campo]: numeroLimpo,
+          });
+        })
+      )
+    );
+  };
+
+  const handleFinalizarEdicaoCampoBico = (
+    bicoId: string,
+    campo: 'encerranteInicial' | 'encerranteFinal' | 'afericaoLitros' | 'precoLitro'
+  ) => {
+    const key = `${bicoId}:${campo}`;
+    setDraftInputs((prev) => {
+      if (!(key in prev)) return prev;
+      const copia = { ...prev };
+      delete copia[key];
       return copia;
     });
   };
@@ -303,12 +368,31 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     return 'SOBRA';
   }, [diferencaApurada]);
 
+  const bicosComEncerranteInvalido = useMemo(() => {
+    return itensBicos.filter(
+      (it) => it.encerranteFinal > 0 && it.encerranteFinal < it.encerranteInicial
+    );
+  }, [itensBicos]);
+
   // Salvar Fechamento Oficial
   const handleSalvar = async () => {
+    setErroForm('');
+
+    if (bicosComEncerranteInvalido.length > 0) {
+      const lista = bicosComEncerranteInvalido.map((b) => `Bico ${b.numeroBico}`).join(', ');
+      setErroForm(`O encerrante final está menor que o inicial em: ${lista}. Corrija antes de salvar.`);
+      setAbaAtiva('BICOS');
+      return;
+    }
+
     setSalvando(true);
     try {
+      const agoraIso = new Date().toISOString();
       const id = fechamentoParaEditar?.id || `fech-${Date.now()}`;
       const func = funcionarios.find((f) => f.id === funcionarioId);
+      const encerrantesOrdenados = ordenarEncerrantesBicosCrescente(
+        itensBicos.map((it) => recalcularItemEncerrante(it))
+      );
 
       const valoresRecolhimento: ValoresRecolhimentoCaixa = {
         pix: Number(pix) || 0,
@@ -330,12 +414,12 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         turno,
         caixaId,
         funcionarioId,
-        funcionarioNome: func?.nome || 'Operador',
+        funcionarioNome: func?.nome || fechamentoParaEditar?.funcionarioNome || 'Operador',
         totalInformado: totalRecolhimento, // Valor apresentado nos recolhimentos
         totalConferido: totalVendasEsperado, // Valor esperado pelas bombas
         diferenca: diferencaApurada,
         tipoDiferenca,
-        encerrantesBicos: itensBicos,
+        encerrantesBicos: encerrantesOrdenados,
         totalLitrosBicos: Math.round(totalLitrosCombustivel * 100) / 100,
         totalVendasBicos: totalVendasCombustivel,
         outrasVendasPista: Number(outrasVendasPista) || 0,
@@ -343,20 +427,32 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         observacao: observacao.trim() || undefined,
         conferidoPor: userProfile?.nome || 'Supervisor',
         status: 'CONFERIDO',
-        criadoEm: new Date().toISOString(),
-        atualizadoEm: new Date().toISOString(),
+        criadoEm: fechamentoParaEditar?.criadoEm || agoraIso,
+        atualizadoEm: agoraIso,
       };
 
       // 1. Grava o fechamento na subcoleção de fechamentos
       await repoFechamento.save(postoId, novoFechamento);
 
-      // 2. Atualiza o último encerrante de cada bico para que o próximo fechamento inicie automaticamente
-      for (const item of itensBicos) {
-        if (item.encerranteFinal > 0) {
-          await repoBicos.update(postoId, item.bicoId, {
-            ultimoEncerrante: item.encerranteFinal,
-            precoLitro: item.precoLitro,
-          });
+      // 2. Atualiza dinamicamente o último encerrante e preço de cada bico existente na nuvem
+      const bicosPorId = new Map<string, Bico>(bicos.map((b) => [b.id, b]));
+      for (const item of encerrantesOrdenados) {
+        const bicoAtual = bicosPorId.get(item.bicoId);
+        if (!bicoAtual || item.encerranteFinal <= 0) continue;
+
+        const ultimoAtual = Number(bicoAtual.ultimoEncerrante) || 0;
+        const deveAtualizarEncerrante =
+          !fechamentoParaEditar || item.encerranteFinal >= ultimoAtual;
+
+        if (deveAtualizarEncerrante) {
+          try {
+            await repoBicos.update(postoId, item.bicoId, {
+              ultimoEncerrante: item.encerranteFinal,
+              precoLitro: item.precoLitro,
+            });
+          } catch (updateErr) {
+            console.warn(`Não foi possível atualizar encerrante do bico ${item.numeroBico}:`, updateErr);
+          }
         }
       }
 
@@ -368,19 +464,19 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         'FECHAMENTO_CAIXA',
         'FechamentoCaixa',
         id,
-        'CREATE',
-        null,
+        fechamentoParaEditar ? 'UPDATE' : 'CREATE',
+        fechamentoParaEditar ? (fechamentoParaEditar as unknown as Record<string, unknown>) : null,
         {
           data: dataFechamento,
           turno,
           caixaId,
-          funcionario: func?.nome,
+          funcionario: novoFechamento.funcionarioNome,
           totalVendasEsperado,
           totalRecolhimento,
           diferenca: diferencaApurada,
           tipoDiferenca,
           itensRecolhimento: valoresRecolhimento,
-          quantidadeBicos: itensBicos.length,
+          quantidadeBicos: encerrantesOrdenados.length,
         }
       );
 
@@ -389,7 +485,11 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       onClose();
     } catch (e: any) {
       console.error('Falha ao salvar fechamento de caixa:', e);
-      alert(`Erro ao salvar fechamento: ${e.message}`);
+      setErroForm(
+        e?.message
+          ? `Não foi possível salvar o fechamento: ${e.message}`
+          : 'Não foi possível salvar o fechamento. Tente novamente.'
+      );
     } finally {
       setSalvando(false);
     }
@@ -462,6 +562,13 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
 
         {/* Corpo com Scroll */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {erroForm && (
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span className="font-semibold">{erroForm}</span>
+            </div>
+          )}
+
           {/* Identificação Geral do Turno / Caixa */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
@@ -483,8 +590,18 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
               >
                 <option value="Turno 1 - Manhã (06h - 14h)">Turno 1 — Manhã (06h - 14h)</option>
                 <option value="Turno 2 - Tarde (14h - 22h)">Turno 2 — Tarde (14h - 22h)</option>
-                <option value="Turno Horista">Turno Horista (08h - 14h)</option>
+                <option value="Turno 3 - Noite (22h - 06h)">Turno 3 — Noite (22h - 06h)</option>
+                <option value="Turno 4 - Madrugada / 24h (00h - 06h)">Turno 4 — Madrugada / Posto 24h (00h - 06h)</option>
+                <option value="Turno Horista">Turno Horista (09h - 18h)</option>
                 <option value="Turno ADM (08h - 17h)">Turno ADM — Administrativo (08h - 17h)</option>
+                {![
+                  'Turno 1 - Manhã (06h - 14h)',
+                  'Turno 2 - Tarde (14h - 22h)',
+                  'Turno 3 - Noite (22h - 06h)',
+                  'Turno 4 - Madrugada / 24h (00h - 06h)',
+                  'Turno Horista',
+                  'Turno ADM (08h - 17h)',
+                ].includes(turno) && <option value={turno}>{turno}</option>}
               </select>
             </div>
             <div>
@@ -511,6 +628,9 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                 onChange={(e) => setFuncionarioId(e.target.value)}
                 className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-emerald-500"
               >
+                {funcionarios.length === 0 && (
+                  <option value="">Operador padrão</option>
+                )}
                 {funcionarios.map((f) => {
                   const escalado = escaladosNoTurno.some((esc) => esc.id === f.id);
                   return (
@@ -530,10 +650,10 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                 <div>
                   <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                     <Fuel className="w-4 h-4 text-emerald-600" />
-                    Leitura de Encerrantes dos Bicos Cadastrados
+                    Leitura de Encerrantes dos Bicos Cadastrados (Ordem Crescente)
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Informe o encerrante final de cada bico. O volume vendido e valor total são calculados automaticamente.
+                    Bicos ordenados do menor para o maior número. Volume, valores e atualizações da pista sincronizam automaticamente.
                   </p>
                 </div>
 
@@ -582,7 +702,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {itensBicos.map((item, idx) => {
+                      {itensBicos.map((item) => {
                         const ehGasolina = item.produto.toLowerCase().includes('gasolina');
                         const ehEtanol = item.produto.toLowerCase().includes('etanol');
                         const ehDiesel = item.produto.toLowerCase().includes('diesel');
@@ -595,15 +715,21 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                           ? 'bg-slate-100 text-slate-800 border-slate-300'
                           : 'bg-blue-50 text-blue-800 border-blue-200';
 
+                        const leituraInvalida =
+                          item.encerranteFinal > 0 && item.encerranteFinal < item.encerranteInicial;
+
                         return (
-                          <tr key={item.bicoId} className="hover:bg-slate-50/70 transition">
+                          <tr
+                            key={item.bicoId}
+                            className={`transition ${leituraInvalida ? 'bg-red-50/70' : 'hover:bg-slate-50/70'}`}
+                          >
                             <td className="py-2 px-3 font-semibold text-slate-800">
                               <div className="flex items-center gap-1.5">
                                 <span className="w-6 h-6 rounded-full bg-slate-800 text-white flex items-center justify-center font-mono font-bold text-[11px]">
-                                  {item.numeroBico}
+                                  {String(item.numeroBico).padStart(2, '0')}
                                 </span>
                                 <div>
-                                  <div className="font-bold">Bico {item.numeroBico}</div>
+                                  <div className="font-bold">Bico {String(item.numeroBico).padStart(2, '0')}</div>
                                   <div className="text-[10px] text-slate-400">
                                     {item.bomba} • Lado {item.lado}
                                   </div>
@@ -619,10 +745,12 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                               <input
                                 type="number"
                                 step="0.01"
-                                value={item.encerranteInicial}
+                                min="0"
+                                value={draftInputs[`${item.bicoId}:encerranteInicial`] ?? item.encerranteInicial}
                                 onChange={(e) =>
-                                  handleAtualizarBico(idx, 'encerranteInicial', parseFloat(e.target.value))
+                                  handleAtualizarBicoInput(item.bicoId, 'encerranteInicial', e.target.value)
                                 }
+                                onBlur={() => handleFinalizarEdicaoCampoBico(item.bicoId, 'encerranteInicial')}
                                 className="w-full px-2 py-1 border border-slate-300 rounded text-xs font-mono bg-slate-50"
                               />
                             </td>
@@ -630,22 +758,35 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                               <input
                                 type="number"
                                 step="0.01"
-                                value={item.encerranteFinal}
+                                min="0"
+                                value={draftInputs[`${item.bicoId}:encerranteFinal`] ?? item.encerranteFinal}
                                 onChange={(e) =>
-                                  handleAtualizarBico(idx, 'encerranteFinal', parseFloat(e.target.value))
+                                  handleAtualizarBicoInput(item.bicoId, 'encerranteFinal', e.target.value)
                                 }
+                                onBlur={() => handleFinalizarEdicaoCampoBico(item.bicoId, 'encerranteFinal')}
                                 placeholder="Encerrante final"
-                                className="w-full px-2 py-1 border border-emerald-400 bg-emerald-50/30 rounded text-xs font-mono font-bold text-slate-900 focus:bg-white"
+                                className={`w-full px-2 py-1 border rounded text-xs font-mono font-bold text-slate-900 focus:bg-white ${
+                                  leituraInvalida
+                                    ? 'border-red-500 bg-red-50'
+                                    : 'border-emerald-400 bg-emerald-50/30'
+                                }`}
                               />
+                              {leituraInvalida && (
+                                <div className="text-[10px] text-red-700 font-semibold mt-0.5">
+                                  Menor que o inicial
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-2">
                               <input
                                 type="number"
                                 step="0.01"
-                                value={item.afericaoLitros || 0}
+                                min="0"
+                                value={draftInputs[`${item.bicoId}:afericaoLitros`] ?? (item.afericaoLitros || 0)}
                                 onChange={(e) =>
-                                  handleAtualizarBico(idx, 'afericaoLitros', parseFloat(e.target.value))
+                                  handleAtualizarBicoInput(item.bicoId, 'afericaoLitros', e.target.value)
                                 }
+                                onBlur={() => handleFinalizarEdicaoCampoBico(item.bicoId, 'afericaoLitros')}
                                 className="w-full px-2 py-1 border border-slate-300 rounded text-xs font-mono text-center text-slate-600"
                                 title="Litros de aferição descartados de volta ao tanque"
                               />
@@ -660,11 +801,13 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                             <td className="py-2 px-2 text-right">
                               <input
                                 type="number"
-                                step="0.01"
-                                value={item.precoLitro}
+                                step="0.001"
+                                min="0"
+                                value={draftInputs[`${item.bicoId}:precoLitro`] ?? item.precoLitro}
                                 onChange={(e) =>
-                                  handleAtualizarBico(idx, 'precoLitro', parseFloat(e.target.value))
+                                  handleAtualizarBicoInput(item.bicoId, 'precoLitro', e.target.value)
                                 }
+                                onBlur={() => handleFinalizarEdicaoCampoBico(item.bicoId, 'precoLitro')}
                                 className="w-20 px-1.5 py-1 border border-slate-300 rounded text-xs font-mono text-right font-semibold"
                               />
                               {item.temDesconto && (

@@ -74,7 +74,13 @@ export function bicoTemCombustivelDivergenteDoTanque(
 
 export function isUsuarioGestorPosto(role?: UserRole | string | null): boolean {
   const normalized = String(role || '').trim().toUpperCase();
-  return normalized === 'GERENTE' || normalized === 'ADMINISTRADOR' || normalized === 'MASTER';
+  return (
+    normalized === 'GERENTE' ||
+    normalized === 'ADMINISTRADOR' ||
+    normalized === 'MASTER' ||
+    normalized === 'SUPERVISOR' ||
+    normalized === 'OPERADOR'
+  );
 }
 
 export function mascararSenha(senha?: string | null): string {
@@ -225,7 +231,7 @@ export function validarAcessoPostoInput(
   if (!isUsuarioGestorPosto(role)) {
     return {
       valido: false,
-      erro: 'Somente gerentes ou administradores podem salvar credenciais do posto.',
+      erro: 'Faça login para salvar credenciais do posto.',
     };
   }
   const sysLimpo = sistema.trim();

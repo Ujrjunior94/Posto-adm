@@ -59,6 +59,22 @@ const TURNOS_OFICIAIS = [
     iconColor: 'text-blue-600',
   },
   {
+    id: 'Turno 3 - Noite (22h - 06h)',
+    nome: 'Turno 3',
+    horario: '22:00 às 06:00',
+    descricao: 'Noite',
+    badgeClass: 'bg-violet-100 text-violet-900 border-violet-300',
+    iconColor: 'text-violet-600',
+  },
+  {
+    id: 'Turno 4 - Madrugada / 24h (00h - 06h)',
+    nome: 'Turno 4 (24h)',
+    horario: '00:00 às 06:00',
+    descricao: 'Posto 24h',
+    badgeClass: 'bg-slate-200 text-slate-900 border-slate-400',
+    iconColor: 'text-slate-700',
+  },
+  {
     id: 'Turno Horista',
     nome: 'Turno Horista',
     horario: 'Flexível / Por Hora',
@@ -154,6 +170,8 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
     if (editandoRateioId) return;
     const isTurno1 = turnoSelecionado.includes('Turno 1') || turnoSelecionado.includes('Manhã');
     const isTurno2 = turnoSelecionado.includes('Turno 2') || turnoSelecionado.includes('Tarde');
+    const isTurno3 = turnoSelecionado.includes('Turno 3') || turnoSelecionado.includes('Noite');
+    const isTurno4 = turnoSelecionado.includes('Turno 4') || turnoSelecionado.includes('24h');
     const isHorista = turnoSelecionado.includes('Horista');
 
     const matchTurnoStr = (t?: string) => {
@@ -161,6 +179,8 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
       if (isHorista) return val.includes('horista') || val === 'hor';
       if (isTurno1) return val.includes('manhã') || val.includes('manha') || val.includes('06h') || val.includes('turno 1') || val.includes('1t') || val === 't1';
       if (isTurno2) return val.includes('tarde') || (val.includes('14h') && !val.includes('06h')) || val.includes('turno 2') || val.includes('2t') || val === 't2';
+      if (isTurno3) return val.includes('noite') || val.includes('22h') || val.includes('turno 3') || val.includes('3t') || val === 't3';
+      if (isTurno4) return val.includes('turno 4') || val.includes('madrugada') || val.includes('24h') || val.includes('00h') || val.includes('4t') || val === 't4';
       return val === turnoSelecionado.toLowerCase();
     };
 
