@@ -97,6 +97,28 @@ export interface TurnoOficialConfig {
   descricao: string;
 }
 
+/** Horário oficial atual do turno horista: 09h às 18h. */
+export const HORISTA_HORARIO_INICIO = '09:00';
+export const HORISTA_HORARIO_FIM = '18:00';
+export const HORISTA_FAIXA_HORARIO = '09:00-18:00';
+/** Horário antigo do horista (registros já salvos): continua reconhecido como horista na leitura. */
+export const HORISTA_LEGADO_HORARIO_INICIO = '08:00';
+export const HORISTA_LEGADO_HORARIO_FIM = '14:00';
+export const HORISTA_LEGADO_FAIXA_HORARIO = '08:00-14:00';
+
+export function isHorarioHoristaAtual(inicio?: string, fim?: string): boolean {
+  return inicio === HORISTA_HORARIO_INICIO && fim === HORISTA_HORARIO_FIM;
+}
+
+export function isHorarioHoristaLegado(inicio?: string, fim?: string): boolean {
+  return inicio === HORISTA_LEGADO_HORARIO_INICIO && fim === HORISTA_LEGADO_HORARIO_FIM;
+}
+
+/** Horista atual (09–18h) ou legado já salvo (08–14h). */
+export function isHorarioHoristaReconhecido(inicio?: string, fim?: string): boolean {
+  return isHorarioHoristaAtual(inicio, fim) || isHorarioHoristaLegado(inicio, fim);
+}
+
 export const TURNOS_OFICIAIS_POSTO: TurnoOficialConfig[] = [
   {
     id: 'Turno 1 - Manhã (06h - 14h)',
@@ -127,15 +149,15 @@ export const TURNOS_OFICIAIS_POSTO: TurnoOficialConfig[] = [
   {
     id: 'Turno Horista',
     sigla: 'HOR',
-    nome: 'Turno Horista (08h às 14h / Flexível)',
+    nome: 'Turno Horista (09h às 18h)',
     nomeCurto: 'Turno Horista',
-    inicio: '08:00',
-    fim: '14:00',
+    inicio: HORISTA_HORARIO_INICIO,
+    fim: HORISTA_HORARIO_FIM,
     tipo: 'TRABALHO',
     corBadge: 'bg-teal-100 text-teal-900 border-teal-300',
     corTexto: 'text-teal-800',
     corBorda: 'border-teal-200',
-    descricao: '08h00 às 14h00 / Flexível',
+    descricao: '09h00 às 18h00',
   },
   {
     id: 'Turno ADM (08h - 17h)',

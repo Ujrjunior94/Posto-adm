@@ -1,5 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Escala, Funcionario, EscalaImportada, EscalaStatus } from '../../types';
+import {
+  Escala,
+  Funcionario,
+  EscalaImportada,
+  EscalaStatus,
+  isHorarioHoristaReconhecido,
+} from '../../types';
 import { ResultadoAuditoriaConflitos } from './detectorConflitosEscala';
 import { normalizarTextoComparacao } from '../../services/geminiOcrService';
 import {
@@ -113,6 +119,20 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     };
   }
 
+  // Turno Horista (09h - 18h; legado já salvo 08h - 14h também reconhecido)
+  if (
+    t.includes('horista') ||
+    t === 'hor' ||
+    isHorarioHoristaReconhecido(hIni, esc.horarioFim)
+  ) {
+    return {
+      cor: 'bg-teal-100 text-teal-900 border-teal-300',
+      icone: Clock,
+      nome: 'Horista (09h–18h)',
+      sigla: 'HOR',
+    };
+  }
+
   // Turno 1 - Manhã (06h - 14h / 1T / T1)
   if (
     t.includes('turno 1') ||
@@ -155,16 +175,6 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
       icone: Sun,
       nome: 'Turno 2 — Tarde (14h–22h)',
       sigla: 'T2',
-    };
-  }
-
-  // Turno Horista (08h - 14h)
-  if (t.includes('horista') || t === 'hor' || (hIni === '08:00' && esc.horarioFim === '14:00')) {
-    return {
-      cor: 'bg-teal-100 text-teal-900 border-teal-300',
-      icone: Clock,
-      nome: 'Horista (08h–14h)',
-      sigla: 'HOR',
     };
   }
 
@@ -355,7 +365,7 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
               T2: Tarde (14:00–22:00)
             </span>
             <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300 font-bold">
-              HOR: Horista (08:00–14:00)
+              HOR: Horista (09:00–18:00)
             </span>
             <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold">
               ADM: Administrativo (08:00–17:00)
@@ -760,13 +770,13 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
                   e.turno.toUpperCase().startsWith('2T')),
             },
             {
-              titulo: 'HOR — Horista (08h–14h)',
+              titulo: 'HOR — Horista (09h–18h)',
               badge: 'bg-teal-100 text-teal-900 border-teal-300',
               filtro: (e: Escala) =>
                 e.status === 'TRABALHO' &&
                 (e.turno.toLowerCase().includes('horista') ||
                   e.turno.toUpperCase() === 'HOR' ||
-                  (e.horarioInicio === '08:00' && e.horarioFim === '14:00')),
+                  isHorarioHoristaReconhecido(e.horarioInicio, e.horarioFim)),
             },
             {
               titulo: 'ADM — Administrativo',

@@ -1,4 +1,13 @@
-import { AlaTrabalho, Escala, EscalaStatus, Funcionario, TurmaEscala } from '../../types';
+import {
+  AlaTrabalho,
+  Escala,
+  EscalaStatus,
+  Funcionario,
+  HORISTA_HORARIO_FIM,
+  HORISTA_HORARIO_INICIO,
+  isHorarioHoristaReconhecido,
+  TurmaEscala,
+} from '../../types';
 import { normalizarTextoComparacao } from '../../services/geminiOcrService';
 
 export type TipoConflitoEscala =
@@ -129,7 +138,11 @@ function calcularTimestamp(dataIso: string, horaHhMm: string, diaOffset: number 
 /**
  * Extrai a sigla padronizada do turno (T1, T2, T3, HOR, PLT)
  */
-export function normalizarSiglaTurno(turno?: string, horarioInicio?: string): string {
+export function normalizarSiglaTurno(
+  turno?: string,
+  horarioInicio?: string,
+  horarioFim?: string
+): string {
   const t = (turno || '').toLowerCase();
   const h = (horarioInicio || '').trim();
 
@@ -144,7 +157,9 @@ export function normalizarSiglaTurno(turno?: string, horarioInicio?: string): st
   ) {
     return 'PLT';
   }
-  if (t.includes('horista') || t === 'hor') return 'HOR';
+  // Horista atual 09-18h e legado já salvo 08-14h são reconhecidos como HOR.
+  if (t.includes('horista') || t === 'hor' || isHorarioHoristaReconhecido(h, (horarioFim || '').trim()))
+    return 'HOR';
   if (t.includes('noite') || t.includes('turno 3') || t === 't3' || h.startsWith('22:') || h.startsWith('23:')) {
     return 'T3';
   }
@@ -199,7 +214,9 @@ export function obterHorariosPadraoTurno(sigla: string, entradaInformada?: strin
     case 'T3':
       return { inicio: '22:00', fim: '06:00' };
     case 'HOR':
-      return { inicio: '08:00', fim: '14:00' };
+      // Sem horário informado, usa o oficial atual. Registro legado com 08:00-14:00
+      // informado é preservado acima (descanso calculado pelo horário realmente salvo).
+      return { inicio: HORISTA_HORARIO_INICIO, fim: HORISTA_HORARIO_FIM };
     case 'PLT':
       return { inicio: '06:00', fim: '18:00' };
     default:
@@ -409,7 +426,7 @@ export function analisarConflitosEscala(params: {
     const func =
       funcionariosPorId.get(esc.funcionarioId) ||
       funcionariosPorNomeNorm.get(normalizarTextoComparacao(esc.funcionarioNome));
-    const sigla = normalizarSiglaTurno(esc.turno, esc.horarioInicio);
+    const sigla = normalizarSiglaTurno(esc.turno, esc.horarioInicio, esc.horarioFim);
     const { inicio, fim } = obterHorariosPadraoTurno(sigla, esc.horarioInicio, esc.horarioFim);
     const ala = resolveAlaEscala(esc, func);
     registrarTurnoNaGradeHoraria(0, inicio, fim, ala);
@@ -452,7 +469,7 @@ export function analisarConflitosEscala(params: {
 
     const ehTrabalho = esc.status === 'TRABALHO' || esc.status === 'PLANTAO';
     const ehFolga = esc.status === 'FOLGA' || esc.status === 'FOLGA_COMPENSATORIA';
-    const sigla = normalizarSiglaTurno(esc.turno, esc.horarioInicio);
+    const sigla = normalizarSiglaTurno(esc.turno, esc.horarioInicio, esc.horarioFim);
 
     if (ehTrabalho) {
       if (coberturaPorDia[diaNum][sigla] !== undefined) {

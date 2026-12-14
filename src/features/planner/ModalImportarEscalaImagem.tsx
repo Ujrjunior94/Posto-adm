@@ -91,6 +91,7 @@ function valorGrade(rec: RegistroImportadoReconhecido): string {
   if (rec.horarioInicio === '14:00' && rec.horarioFim === '22:00') return 'T2';
   if (rec.horarioInicio === '22:00') return 'T3';
   if (rec.horarioInicio === '09:00' && rec.horarioFim === '18:00') return 'HOR';
+  if (rec.horarioInicio === '08:00' && rec.horarioFim === '14:00') return 'HOR'; // legado lido na foto
   return '';
 }
 

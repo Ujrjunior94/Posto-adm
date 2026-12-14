@@ -603,7 +603,7 @@ export function classificarTurnoEHorario(
     turnoLower === 'administrativo' ||
     combinadoLower.includes('administrat') ||
     combinadoLower.includes('adm') ||
-    (hIni.startsWith('08:') && (hFim.startsWith('17:') || hFim.startsWith('18:')))
+    (hIni.startsWith('08:') && hFim.startsWith('17:'))
   ) {
     if (!hIni) hIni = '08:00';
     if (!hFim) hFim = '17:00';
@@ -626,11 +626,13 @@ export function classificarTurnoEHorario(
     combinadoLower.includes('horista') ||
     combinadoLower.includes('intermedi') ||
     combinadoLower.includes('flex') ||
-    (hIni.startsWith('08:') && hFim.startsWith('14:')) ||
+    (hIni.startsWith('09:') && hFim.startsWith('18:')) ||
+    (hIni.startsWith('08:') && hFim.startsWith('14:')) || // legado já salvo, reconhecido como horista
     (hIni.startsWith('09:') && hFim.startsWith('15:'))
   ) {
-    if (!hIni) hIni = '08:00';
-    if (!hFim) hFim = '14:00';
+    // Horário explícito (incl. legado 08-14h) preservado; sem horário, oficial 09-18h.
+    if (!hIni) hIni = '09:00';
+    if (!hFim) hFim = '18:00';
     return {
       status: 'TRABALHO',
       turno: 'Turno Horista',

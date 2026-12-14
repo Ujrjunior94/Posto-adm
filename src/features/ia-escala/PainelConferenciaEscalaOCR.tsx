@@ -915,7 +915,7 @@ export const PainelConferenciaEscalaOCR: React.FC<PainelConferenciaEscalaOCRProp
                 </ul>
               ) : (
                 <p className="text-[11px] text-slate-500">
-                  T1 = Manhã (06:00-14:00) • T2 = Tarde (14:00-22:00) • HOR = Horista • F/S/FOLGA = Descanso Semanal
+                  T1 = Manhã (06:00-14:00) • T2 = Tarde (14:00-22:00) • HOR = Horista (09:00-18:00) • F/S/FOLGA = Descanso Semanal
                 </p>
               )}
             </div>

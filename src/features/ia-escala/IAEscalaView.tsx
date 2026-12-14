@@ -8,6 +8,8 @@ import {
   StatusConferenciaEscala,
   AlaTrabalho,
   TurmaEscala,
+  HORISTA_HORARIO_FIM,
+  HORISTA_HORARIO_INICIO,
 } from '../../types';
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
@@ -226,7 +228,7 @@ export const normalizarTurno = (
     t.includes('adm') ||
     t.includes('admin') ||
     t.includes('administrativo') ||
-    (inicioLimpo.startsWith('08:') && (fimLimpo.startsWith('17:') || fimLimpo.startsWith('18:')))
+    (inicioLimpo.startsWith('08:') && fimLimpo.startsWith('17:'))
   ) {
     const hIni = inicioLimpo || '08:00';
     const hFim = fimLimpo || '17:00';
@@ -248,8 +250,9 @@ export const normalizarTurno = (
   ) {
     return {
       turno: 'Turno Horista',
-      horarioInicio: inicioLimpo || '08:00',
-      horarioFim: fimLimpo || '14:00',
+      // Horário explícito (incl. legado 08-14h) é preservado; sem horário, oficial 09-18h.
+      horarioInicio: inicioLimpo || HORISTA_HORARIO_INICIO,
+      horarioFim: fimLimpo || HORISTA_HORARIO_FIM,
     };
   }
 
@@ -726,7 +729,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     const footY = canvas.height - 40;
     ctx.fillStyle = '#64748b';
     ctx.font = 'italic 11px system-ui, sans-serif';
-    ctx.fillText('LEGENDA OPERACIONAL: T1 = Manhã (06h-14h) • T2 = Tarde (14h-22h) • HOR = Turno Horista • FOLGA = DSR Semanal', 36, footY);
+    ctx.fillText('LEGENDA OPERACIONAL: T1 = Manhã (06h-14h) • T2 = Tarde (14h-22h) • HOR = Horista (09h-18h) • FOLGA = DSR Semanal', 36, footY);
 
     const dataUrl = canvas.toDataURL('image/png');
     setNomeArquivo('escala-operacional-demo.png');
@@ -1502,7 +1505,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       const opcoes: Array<{ turno: string; inicio: string; fim: string; status: EscalaStatus }> = [
         { turno: 'Turno 1 - Manhã (06h - 14h)', inicio: '06:00', fim: '14:00', status: 'TRABALHO' },
         { turno: 'Turno 2 - Tarde (14h - 22h)', inicio: '14:00', fim: '22:00', status: 'TRABALHO' },
-        { turno: 'Turno Horista', inicio: '08:00', fim: '14:00', status: 'TRABALHO' },
+        { turno: 'Turno Horista', inicio: HORISTA_HORARIO_INICIO, fim: HORISTA_HORARIO_FIM, status: 'TRABALHO' },
         { turno: 'Folga', inicio: '00:00', fim: '00:00', status: 'FOLGA' },
       ];
 
@@ -2472,7 +2475,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
               </div>
               <div className="flex items-center justify-between p-1.5 bg-teal-50/70 rounded border border-teal-100">
                 <span className="font-bold text-teal-900">HORISTA:</span>
-                <span className="font-mono font-semibold">08:00 às 14:00 (HOR, HORISTA, H)</span>
+                <span className="font-mono font-semibold">09:00 às 18:00 (HOR, HORISTA, H)</span>
               </div>
               <div className="flex items-center justify-between p-1.5 bg-indigo-50/70 rounded border border-indigo-100">
                 <span className="font-bold text-indigo-900">ADM — Administrativo:</span>
@@ -3280,7 +3283,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                           T2: Tarde (14h às 22h)
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-teal-100 border border-teal-300 text-teal-900 rounded text-[10px] font-bold">
-                          HOR: Horista (08h às 14h)
+                          HOR: Horista (09h às 18h)
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-100 border border-indigo-300 text-indigo-900 rounded text-[10px] font-bold">
                           ADM: Administrativo (08h às 17h)
@@ -3355,7 +3358,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                                   )}
                                   <option value="Turno 1 - Manhã (06h - 14h)">Turno 1 — Manhã (06h - 14h)</option>
                                   <option value="Turno 2 - Tarde (14h - 22h)">Turno 2 — Tarde (14h - 22h)</option>
-                                  <option value="Turno Horista">Turno Horista (08h - 14h)</option>
+                                  <option value="Turno Horista">Turno Horista (09h - 18h)</option>
                                   <option value="Turno ADM (08h - 17h)">Turno ADM — Administrativo (08h - 17h)</option>
                                   <option value="Turno 3 - Noite (22h - 06h)">Turno 3 — Noite (22h - 06h)</option>
                                   <option value="Plantão">Plantão / 12x36</option>

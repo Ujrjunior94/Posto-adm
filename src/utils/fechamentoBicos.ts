@@ -147,7 +147,7 @@ export function normalizarTipoTurno(turno: string): TipoTurnoSequencia {
   if (t.includes('adm') || t.includes('08h - 17h')) {
     return 'ADM';
   }
-  if (t.includes('horista') || t.includes('09h - 18h')) {
+  if (t.includes('horista') || t.includes('09h - 18h') || t.includes('08h - 14h')) {
     return 'HORISTA';
   }
   return 'OUTRO';
