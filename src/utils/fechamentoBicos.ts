@@ -103,6 +103,13 @@ export function subtrairDiasISO(dataISO: string, dias: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+/**
+ * Soma dias a uma data ISO (YYYY-MM-DD) sem sofrer deslocamento de fuso horário.
+ */
+export function somarDiasISO(dataISO: string, dias: number): string {
+  return subtrairDiasISO(dataISO, -dias);
+}
+
 export type TipoTurnoSequencia =
   | 'T3_P2'
   | 'T1'
@@ -343,6 +350,188 @@ export function encontrarFechamentoAnteriorSequencia(params: {
   };
 }
 
+function selecionarProximoCandidatoFechamento(
+  candidatos: FechamentoCaixa[],
+  caixaIdAtual?: string
+): FechamentoCaixa | null {
+  if (candidatos.length === 0) return null;
+
+  const caixaNorm = String(caixaIdAtual || '').trim().toLowerCase();
+  const filtradosPorCaixa = caixaNorm
+    ? candidatos.filter((c) => String(c.caixaId || '').trim().toLowerCase() === caixaNorm)
+    : [];
+  const lista = filtradosPorCaixa.length > 0 ? filtradosPorCaixa : candidatos;
+
+  // O seguinte é o cronologicamente mais próximo depois do atual.
+  return [...lista].sort((a, b) => {
+    const dataCmp = String(a.data || '').localeCompare(String(b.data || ''));
+    if (dataCmp !== 0) return dataCmp;
+    const ordemCmp = obterOrdemCronologicaTurno(a.turno) - obterOrdemCronologicaTurno(b.turno);
+    if (ordemCmp !== 0) return ordemCmp;
+    const atualCmp = String(b.atualizadoEm || b.criadoEm || '').localeCompare(
+      String(a.atualizadoEm || a.criadoEm || '')
+    );
+    if (atualCmp !== 0) return atualCmp;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  })[0];
+}
+
+/**
+ * Localiza o fechamento seguinte correspondente à data e turno atuais e informa se há
+ * continuidade direta na sequência dos turnos (T1 -> T2 -> T3 Parte 1 -> T3 Parte 2 -> T1).
+ * Usado no fechamento retroativo: o encerrante inicial já registrado no fechamento
+ * seguinte vira o encerrante final do fechamento que está sendo feito.
+ */
+export function encontrarFechamentoSeguinteSequencia(params: {
+  fechamentos: FechamentoCaixa[];
+  dataAtual: string;
+  turnoAtual: string;
+  caixaIdAtual?: string;
+  excluirFechamentoId?: string;
+}): ResultadoSequenciaFechamento {
+  const { fechamentos, dataAtual, turnoAtual, caixaIdAtual, excluirFechamentoId } = params;
+
+  const candidatos = (fechamentos || []).filter(
+    (f) =>
+      f.id !== excluirFechamentoId &&
+      Boolean(f.data) &&
+      Array.isArray(f.encerrantesBicos) &&
+      f.encerrantesBicos.length > 0
+  );
+
+  if (candidatos.length === 0) {
+    return {
+      fechamento: null,
+      segueSequenciaExata: false,
+      motivo: 'Nenhum fechamento seguinte registrado com leitura de encerrantes.',
+    };
+  }
+
+  const tipoAtual = normalizarTipoTurno(turnoAtual);
+  const diaSeguinte = somarDiasISO(dataAtual, 1);
+  const postoUsaTurno3 = candidatos.some((f) => {
+    const tipo = normalizarTipoTurno(f.turno);
+    return tipo === 'T3_P1' || tipo === 'T3_P2' || tipo === 'T3_NOITE';
+  });
+
+  const buscarExato = (predicado: (f: FechamentoCaixa, tipo: TipoTurnoSequencia) => boolean) =>
+    selecionarProximoCandidatoFechamento(
+      candidatos.filter((f) => predicado(f, normalizarTipoTurno(f.turno))),
+      caixaIdAtual
+    );
+
+  if (tipoAtual === 'T3_P1') {
+    const deAmanhaP2 = diaSeguinte
+      ? buscarExato((f, tipo) => f.data === diaSeguinte && tipo === 'T3_P2')
+      : null;
+    if (deAmanhaP2) {
+      return {
+        fechamento: deAmanhaP2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 3 - Parte 2 (00h - 06h) do dia seguinte.',
+      };
+    }
+    const deHojeP2 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T3_P2');
+    if (deHojeP2) {
+      return {
+        fechamento: deHojeP2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 3 - Parte 2 (00h - 06h).',
+      };
+    }
+  } else if (tipoAtual === 'T3_NOITE') {
+    const deAmanhaP2 = diaSeguinte
+      ? buscarExato((f, tipo) => f.data === diaSeguinte && tipo === 'T3_P2')
+      : null;
+    if (deAmanhaP2) {
+      return {
+        fechamento: deAmanhaP2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o fechamento da madrugada do dia seguinte.',
+      };
+    }
+    const deAmanhaT1 = diaSeguinte
+      ? buscarExato((f, tipo) => f.data === diaSeguinte && tipo === 'T1')
+      : null;
+    if (deAmanhaT1) {
+      return {
+        fechamento: deAmanhaT1,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 14h) do dia seguinte.',
+      };
+    }
+  } else if (tipoAtual === 'T3_P2') {
+    const deHojeT1 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T1');
+    if (deHojeT1) {
+      return {
+        fechamento: deHojeT1,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 14h).',
+      };
+    }
+  } else if (tipoAtual === 'T1') {
+    const deHojeT2 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T2');
+    if (deHojeT2) {
+      return {
+        fechamento: deHojeT2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 2 - Tarde (14h - 22h).',
+      };
+    }
+  } else if (tipoAtual === 'T2') {
+    const deHojeT3 = buscarExato(
+      (f, tipo) => f.data === dataAtual && (tipo === 'T3_P1' || tipo === 'T3_NOITE')
+    );
+    if (deHojeT3) {
+      return {
+        fechamento: deHojeT3,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta para o Turno 3 - Noite (22h - 06h).',
+      };
+    }
+    if (!postoUsaTurno3 && diaSeguinte) {
+      const deAmanhaT1 = buscarExato((f, tipo) => f.data === diaSeguinte && tipo === 'T1');
+      if (deAmanhaT1) {
+        return {
+          fechamento: deAmanhaT1,
+          segueSequenciaExata: true,
+          motivo: 'Segue sequência direta para o Turno 1 - Manhã do dia seguinte.',
+        };
+      }
+    }
+  }
+
+  // Fallback: busca o fechamento cronologicamente seguinte mais próximo (sem sequência exata)
+  const ordemAtual = obterOrdemCronologicaTurno(turnoAtual);
+  const seguintesCronologicos = candidatos.filter((f) => {
+    if (f.data > dataAtual) return true;
+    if (f.data === dataAtual) {
+      return obterOrdemCronologicaTurno(f.turno) > ordemAtual;
+    }
+    return false;
+  });
+
+  const proximoSeguinte = selecionarProximoCandidatoFechamento(
+    seguintesCronologicos,
+    caixaIdAtual
+  );
+
+  if (proximoSeguinte) {
+    return {
+      fechamento: proximoSeguinte,
+      segueSequenciaExata: false,
+      motivo:
+        'O fechamento imediatamente seguinte na sequência não foi localizado. Há um fechamento mais adiante disponível.',
+    };
+  }
+
+  return {
+    fechamento: null,
+    segueSequenciaExata: false,
+    motivo: 'Nenhum fechamento seguinte localizado depois desta data e turno.',
+  };
+}
+
 /**
  * Obtém o encerrante final de um bico específico a partir de um fechamento informado.
  */
@@ -356,6 +545,23 @@ export function obterEncerranteDeFechamento(
   );
   return encontrado && Number(encontrado.encerranteFinal) > 0
     ? Number(encontrado.encerranteFinal)
+    : 0;
+}
+
+/**
+ * Obtém o encerrante inicial de um bico específico a partir de um fechamento informado.
+ * No fechamento retroativo, esse valor vira o encerrante final do turno anterior.
+ */
+export function obterEncerranteInicialDeFechamento(
+  bico: Bico,
+  fechamento: FechamentoCaixa | null | undefined
+): number {
+  if (!fechamento?.encerrantesBicos) return 0;
+  const encontrado = fechamento.encerrantesBicos.find(
+    (it) => it.bicoId === bico.id || Number(it.numeroBico) === Number(bico.numero)
+  );
+  return encontrado && Number(encontrado.encerranteInicial) > 0
+    ? Number(encontrado.encerranteInicial)
     : 0;
 }
 
@@ -441,6 +647,8 @@ export function sincronizarItensBicosDinamicamente(params: {
   modoEdicao: boolean;
   fechamentoAnterior?: FechamentoCaixa | null;
   usarEncerrantesAnteriores?: boolean;
+  fechamentoSeguinte?: FechamentoCaixa | null;
+  usarEncerrantesSeguintes?: boolean;
   usarCadastroComoFallback?: boolean;
 }): ItemEncerranteBico[] {
   const {
@@ -451,6 +659,8 @@ export function sincronizarItensBicosDinamicamente(params: {
     modoEdicao,
     fechamentoAnterior,
     usarEncerrantesAnteriores,
+    fechamentoSeguinte,
+    usarEncerrantesSeguintes,
     usarCadastroComoFallback = false,
   } = params;
   const fechamentosOrdenados = ordenarFechamentosMaisRecentes(fechamentos);
@@ -502,8 +712,18 @@ export function sincronizarItensBicosDinamicamente(params: {
       undefined,
       inicialOverride
     );
+
+    // Sentido inverso (fechamento retroativo): o encerrante inicial já registrado
+    // no fechamento seguinte vira o encerrante final deste fechamento.
+    const finalDoSeguinte =
+      usarEncerrantesSeguintes === true && fechamentoSeguinte
+        ? obterEncerranteInicialDeFechamento(bico, fechamentoSeguinte)
+        : 0;
+
     if (!existente) {
-      return baseItem;
+      return finalDoSeguinte > 0
+        ? recalcularItemEncerrante({ ...baseItem, encerranteFinal: finalDoSeguinte })
+        : baseItem;
     }
 
     const editado = camposEditados[bico.id] || {};
@@ -512,6 +732,8 @@ export function sincronizarItensBicosDinamicamente(params: {
       : baseItem.encerranteInicial;
     const finalAtualizado = editado.encerranteFinal
       ? existente.encerranteFinal
+      : finalDoSeguinte > 0
+      ? finalDoSeguinte
       : inicialAtualizado;
     const afericaoAtualizada = editado.afericaoLitros ? existente.afericaoLitros || 0 : 0;
     const precoAtualizado = editado.precoLitro ? existente.precoLitro : baseItem.precoLitro;

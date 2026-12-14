@@ -5,7 +5,9 @@ import { Bico, FechamentoCaixa } from '../src/types';
 import {
   criarItemEncerranteDeBico,
   encontrarFechamentoAnteriorSequencia,
+  encontrarFechamentoSeguinteSequencia,
   obterEncerranteInicialBico,
+  obterEncerranteInicialDeFechamento,
   ordenarBicosCrescente,
   ordenarEncerrantesBicosCrescente,
   ordenarFechamentosMaisRecentes,
@@ -406,6 +408,160 @@ runTest('Detecta sequência direta de turnos (incluindo Turno 3 Parte 1 -> Parte
     usarEncerrantesAnteriores: false,
   });
   assert.equal(semAnterior[0].encerranteInicial, 0);
+});
+
+runTest('Sentido inverso: inicial do fechamento seguinte vira final do anterior (retroativo)', () => {
+  const criarFech = (
+    id: string,
+    data: string,
+    turno: string,
+    encInicialB1: number,
+    encFinalB1: number
+  ): FechamentoCaixa => ({
+    id,
+    postoId: 'posto-matriz-01',
+    data,
+    turno,
+    caixaId: 'CX-01',
+    funcionarioId: 'f1',
+    totalInformado: 1000,
+    totalConferido: 1000,
+    diferenca: 0,
+    tipoDiferenca: 'SEM_DIFERENCA',
+    encerrantesBicos: [
+      {
+        bicoId: 'b-1',
+        numeroBico: 1,
+        bomba: 'Bomba 01',
+        produto: 'Gasolina Comum',
+        lado: 'A',
+        encerranteInicial: encInicialB1,
+        encerranteFinal: encFinalB1,
+        litrosVendidos: encFinalB1 - encInicialB1,
+        precoLitro: 5.89,
+        valorTotal: 0,
+      },
+    ],
+    conferidoPor: 'Gerente',
+    status: 'CONFERIDO',
+    criadoEm: `${data}T12:00:00Z`,
+    atualizadoEm: `${data}T12:00:00Z`,
+  });
+
+  const historico: FechamentoCaixa[] = [
+    criarFech('f-t1', '2026-12-13', 'Turno 1 - Manhã (06h - 14h)', 2000, 2100),
+    criarFech('f-t2', '2026-12-13', 'Turno 2 - Tarde (14h - 22h)', 2100, 2350),
+    criarFech('f-t3-p1', '2026-12-13', 'Turno 3 - Parte 1 (22h - 00h)', 2350, 2500),
+    criarFech('f-t3-p2', '2026-12-14', 'Turno 3 - Parte 2 (00h - 06h)', 2500, 2600),
+    criarFech('f-t1-14', '2026-12-14', 'Turno 1 - Manhã (06h - 14h)', 2600, 2800),
+  ];
+
+  // Sequência exata nos dois sentidos da virada do Turno 3 e dos turnos do dia
+  const segT1 = encontrarFechamentoSeguinteSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-13',
+    turnoAtual: 'Turno 1 - Manhã (06h - 14h)',
+    caixaIdAtual: 'CX-01',
+    excluirFechamentoId: 'f-t1',
+  });
+  assert.equal(segT1.segueSequenciaExata, true);
+  assert.equal(segT1.fechamento?.id, 'f-t2');
+
+  const segP1 = encontrarFechamentoSeguinteSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-13',
+    turnoAtual: 'Turno 3 - Parte 1 (22h - 00h)',
+    caixaIdAtual: 'CX-01',
+    excluirFechamentoId: 'f-t3-p1',
+  });
+  assert.equal(segP1.segueSequenciaExata, true);
+  assert.equal(segP1.fechamento?.id, 'f-t3-p2');
+
+  const segP2 = encontrarFechamentoSeguinteSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-14',
+    turnoAtual: 'Turno 3 - Parte 2 (00h - 06h)',
+    caixaIdAtual: 'CX-01',
+    excluirFechamentoId: 'f-t3-p2',
+  });
+  assert.equal(segP2.segueSequenciaExata, true);
+  assert.equal(segP2.fechamento?.id, 'f-t1-14');
+
+  // Sem fechamento seguinte: nada a reaproveitar
+  const semSeguinte = encontrarFechamentoSeguinteSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-14',
+    turnoAtual: 'Turno 2 - Tarde (14h - 22h)',
+    caixaIdAtual: 'CX-01',
+  });
+  assert.equal(semSeguinte.fechamento, null);
+  assert.equal(semSeguinte.segueSequenciaExata, false);
+
+  // Fora de sequência: T1 sem T2 registrado, só há fechamento mais adiante
+  const foraSequencia = encontrarFechamentoSeguinteSequencia({
+    fechamentos: [historico[2]],
+    dataAtual: '2026-12-13',
+    turnoAtual: 'Turno 1 - Manhã (06h - 14h)',
+    caixaIdAtual: 'CX-01',
+  });
+  assert.equal(foraSequencia.segueSequenciaExata, false);
+  assert.equal(foraSequencia.fechamento?.id, 'f-t3-p1');
+
+  // Leitura do inicial do seguinte por bico (bico sem leitura retorna 0)
+  assert.equal(obterEncerranteInicialDeFechamento(bicosDesordenados[2], historico[1]), 2100);
+  assert.equal(obterEncerranteInicialDeFechamento(bicosDesordenados[1], historico[1]), 0);
+
+  // Os dois vizinhos juntos: inicial vem do anterior, final vem do seguinte
+  const ambos = sincronizarItensBicosDinamicamente({
+    itensAtuais: [],
+    bicosAtuais: [bicosDesordenados[2], bicosDesordenados[1]],
+    fechamentos: historico,
+    camposEditados: {},
+    modoEdicao: false,
+    fechamentoAnterior: historico[0],
+    usarEncerrantesAnteriores: true,
+    fechamentoSeguinte: historico[2],
+    usarEncerrantesSeguintes: true,
+  });
+  const b1Ambos = ambos.find((i) => i.bicoId === 'b-1')!;
+  assert.equal(b1Ambos.encerranteInicial, 2100);
+  assert.equal(b1Ambos.encerranteFinal, 2350);
+  assert.equal(b1Ambos.litrosVendidos, 250);
+  // Bico 2 sem leitura nos vizinhos: não inventa valor, final acompanha o inicial
+  const b2Ambos = ambos.find((i) => i.bicoId === 'b-2')!;
+  assert.equal(b2Ambos.encerranteFinal, b2Ambos.encerranteInicial);
+
+  // Valor final digitado manualmente não é sobrescrito pelo seguinte
+  const comManual = sincronizarItensBicosDinamicamente({
+    itensAtuais: ambos.map((it) =>
+      it.bicoId === 'b-1' ? recalcularItemEncerrante({ ...it, encerranteFinal: 2400 }) : it
+    ),
+    bicosAtuais: [bicosDesordenados[2], bicosDesordenados[1]],
+    fechamentos: historico,
+    camposEditados: { 'b-1': { encerranteFinal: true } },
+    modoEdicao: false,
+    fechamentoAnterior: historico[0],
+    usarEncerrantesAnteriores: true,
+    fechamentoSeguinte: historico[2],
+    usarEncerrantesSeguintes: true,
+  });
+  assert.equal(comManual.find((i) => i.bicoId === 'b-1')!.encerranteFinal, 2400);
+
+  // Desativar a opção do seguinte: final volta a acompanhar o inicial
+  const semSeguinteSync = sincronizarItensBicosDinamicamente({
+    itensAtuais: ambos,
+    bicosAtuais: [bicosDesordenados[2], bicosDesordenados[1]],
+    fechamentos: historico,
+    camposEditados: {},
+    modoEdicao: false,
+    fechamentoAnterior: historico[0],
+    usarEncerrantesAnteriores: true,
+    fechamentoSeguinte: historico[2],
+    usarEncerrantesSeguintes: false,
+  });
+  const b1Sem = semSeguinteSync.find((i) => i.bicoId === 'b-1')!;
+  assert.equal(b1Sem.encerranteInicial, 2100);
+  assert.equal(b1Sem.encerranteFinal, 2100);
 });
 
 console.log(`\nResultado: ${aprovados}/${total} testes aprovados.`);

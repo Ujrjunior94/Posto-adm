@@ -21,7 +21,9 @@ import { AvisoRascunhoRestaurado } from '../../components/AvisoRascunhoRestaurad
 import {
   CamposEditadosBicoMap,
   encontrarFechamentoAnteriorSequencia,
+  encontrarFechamentoSeguinteSequencia,
   obterEncerranteDeFechamento,
+  obterEncerranteInicialDeFechamento,
   ordenarEncerrantesBicosCrescente,
   recalcularItemEncerrante,
   sincronizarItensBicosDinamicamente,
@@ -75,8 +77,10 @@ interface RascunhoFechamento {
   draftInputs: Record<string, string>;
   camposEditados: CamposEditadosBicoMap;
   usarEncerrantesAnteriores: boolean;
+  usarEncerrantesSeguintes?: boolean;
   usarCadastroFallback: boolean;
   toggleManualSequencia: boolean;
+  toggleManualSeguinte?: boolean;
   pix: number;
   cartao: number;
   nota: number;
@@ -119,10 +123,12 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   const [itensBicos, setItensBicos] = useState<ItemEncerranteBico[]>([]);
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [usarEncerrantesAnteriores, setUsarEncerrantesAnteriores] = useState<boolean>(false);
+  const [usarEncerrantesSeguintes, setUsarEncerrantesSeguintes] = useState<boolean>(false);
   const [usarCadastroFallback, setUsarCadastroFallback] = useState<boolean>(false);
   const camposEditadosRef = useRef<CamposEditadosBicoMap>({});
   const sessaoAbertaRef = useRef<string>('');
   const toggleManualSequenciaRef = useRef<boolean>(false);
+  const toggleManualSeguinteRef = useRef<boolean>(false);
   // Rascunho automático local: não perder o digitado ao bloquear/recarregar
   const [rascunhoRestauradoEm, setRascunhoRestauradoEm] = useState<number | null>(null);
   const digitouRef = useRef<boolean>(false);
@@ -145,8 +151,10 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     setOutrasVendasPista(snap.outrasVendasPista || 0);
     camposEditadosRef.current = snap.camposEditados || {};
     toggleManualSequenciaRef.current = Boolean(snap.toggleManualSequencia);
+    toggleManualSeguinteRef.current = Boolean(snap.toggleManualSeguinte);
     setDraftInputs(snap.draftInputs || {});
     setUsarEncerrantesAnteriores(Boolean(snap.usarEncerrantesAnteriores));
+    setUsarEncerrantesSeguintes(Boolean(snap.usarEncerrantesSeguintes));
     setUsarCadastroFallback(Boolean(snap.usarCadastroFallback));
     setItensBicos(
       ordenarEncerrantesBicosCrescente((snap.itensBicos || []).map((it) => recalcularItemEncerrante(it)))
@@ -182,6 +190,19 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     [fechamentos, dataFechamento, turno, caixaId, fechamentoParaEditar?.id]
   );
 
+  // Sentido inverso: fechamento seguinte já registrado (fechamento retroativo)
+  const analiseSeguinte = useMemo(
+    () =>
+      encontrarFechamentoSeguinteSequencia({
+        fechamentos,
+        dataAtual: dataFechamento,
+        turnoAtual: turno,
+        caixaIdAtual: caixaId,
+        excluirFechamentoId: fechamentoParaEditar?.id,
+      }),
+    [fechamentos, dataFechamento, turno, caixaId, fechamentoParaEditar?.id]
+  );
+
   // Itens Detalhados de Recolhimento
   const [pix, setPix] = useState<number>(0);
   const [cartao, setCartao] = useState<number>(0);
@@ -199,6 +220,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       sessaoAbertaRef.current = '';
       camposEditadosRef.current = {};
       toggleManualSequenciaRef.current = false;
+      toggleManualSeguinteRef.current = false;
       digitouRef.current = false;
       inicializadoRef.current = false;
       setRascunhoRestauradoEm(null);
@@ -212,6 +234,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     sessaoAbertaRef.current = chaveSessao;
     camposEditadosRef.current = {};
     toggleManualSequenciaRef.current = false;
+    toggleManualSeguinteRef.current = false;
     digitouRef.current = false;
     inicializadoRef.current = false;
     setRascunhoRestauradoEm(null);
@@ -227,6 +250,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       setObservacao(fechamentoParaEditar.observacao || '');
       setOutrasVendasPista(fechamentoParaEditar.outrasVendasPista || 0);
       setUsarEncerrantesAnteriores(false);
+      setUsarEncerrantesSeguintes(false);
       setUsarCadastroFallback(false);
 
       const bicosSalvosOrdenados = ordenarEncerrantesBicosCrescente(
@@ -279,8 +303,10 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         draftInputs: {},
         camposEditados: {},
         usarEncerrantesAnteriores: false,
+        usarEncerrantesSeguintes: false,
         usarCadastroFallback: false,
         toggleManualSequencia: false,
+        toggleManualSeguinte: false,
         pix: rec?.pix || 0,
         cartao: rec?.cartao || 0,
         nota: rec?.nota || 0,
@@ -311,6 +337,13 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       caixaIdAtual: caixaInicial,
     });
     const usarPrevInicial = seqInicial.segueSequenciaExata;
+    const seqSeguinteInicial = encontrarFechamentoSeguinteSequencia({
+      fechamentos,
+      dataAtual: dataInicial,
+      turnoAtual: turnoInicial,
+      caixaIdAtual: caixaInicial,
+    });
+    const usarSegInicial = seqSeguinteInicial.segueSequenciaExata;
     const cadastroFallbackInicial = fechamentos.length === 0;
 
     setDataFechamento(dataInicial);
@@ -330,6 +363,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     setOutros(0);
     setOutrosDescricao('');
     setUsarEncerrantesAnteriores(usarPrevInicial);
+    setUsarEncerrantesSeguintes(usarSegInicial);
     setUsarCadastroFallback(cadastroFallbackInicial);
 
     const itensIniciais = sincronizarItensBicosDinamicamente({
@@ -340,6 +374,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       modoEdicao: false,
       fechamentoAnterior: seqInicial.fechamento,
       usarEncerrantesAnteriores: usarPrevInicial,
+      fechamentoSeguinte: seqSeguinteInicial.fechamento,
+      usarEncerrantesSeguintes: usarSegInicial,
       usarCadastroComoFallback: cadastroFallbackInicial,
     });
     setItensBicos(itensIniciais);
@@ -356,8 +392,10 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       draftInputs: {},
       camposEditados: {},
       usarEncerrantesAnteriores: usarPrevInicial,
+      usarEncerrantesSeguintes: usarSegInicial,
       usarCadastroFallback: cadastroFallbackInicial,
       toggleManualSequencia: false,
+      toggleManualSeguinte: false,
       pix: 0,
       cartao: 0,
       nota: 0,
@@ -391,8 +429,10 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       draftInputs,
       camposEditados: camposEditadosRef.current,
       usarEncerrantesAnteriores,
+      usarEncerrantesSeguintes,
       usarCadastroFallback,
       toggleManualSequencia: toggleManualSequenciaRef.current,
+      toggleManualSeguinte: toggleManualSeguinteRef.current,
       pix,
       cartao,
       nota,
@@ -429,6 +469,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     itensBicos,
     draftInputs,
     usarEncerrantesAnteriores,
+    usarEncerrantesSeguintes,
     usarCadastroFallback,
     pix,
     cartao,
@@ -444,10 +485,20 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   // Quando data/turno/caixa mudam em um novo fechamento, atualiza a sugestão automática se o usuário não travou manualmente
   useEffect(() => {
     if (!isOpen || fechamentoParaEditar) return;
-    if (toggleManualSequenciaRef.current) return;
-    setUsarEncerrantesAnteriores(analiseSequencia.segueSequenciaExata);
-    setUsarCadastroFallback(fechamentos.length === 0);
-  }, [isOpen, fechamentoParaEditar, analiseSequencia.segueSequenciaExata, fechamentos.length]);
+    if (!toggleManualSequenciaRef.current) {
+      setUsarEncerrantesAnteriores(analiseSequencia.segueSequenciaExata);
+      setUsarCadastroFallback(fechamentos.length === 0);
+    }
+    if (!toggleManualSeguinteRef.current) {
+      setUsarEncerrantesSeguintes(analiseSeguinte.segueSequenciaExata);
+    }
+  }, [
+    isOpen,
+    fechamentoParaEditar,
+    analiseSequencia.segueSequenciaExata,
+    analiseSeguinte.segueSequenciaExata,
+    fechamentos.length,
+  ]);
 
   // Atualização dinâmica em tempo real quando bicos, fechamentos ou opção de sequência mudam sem apagar o que o usuário digitou
   useEffect(() => {
@@ -461,6 +512,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         modoEdicao: Boolean(fechamentoParaEditar),
         fechamentoAnterior: analiseSequencia.fechamento,
         usarEncerrantesAnteriores,
+        fechamentoSeguinte: analiseSeguinte.fechamento,
+        usarEncerrantesSeguintes,
         usarCadastroComoFallback: usarCadastroFallback,
       })
     );
@@ -471,6 +524,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     fechamentoParaEditar,
     analiseSequencia.fechamento,
     usarEncerrantesAnteriores,
+    analiseSeguinte.fechamento,
+    usarEncerrantesSeguintes,
     usarCadastroFallback,
   ]);
 
@@ -573,6 +628,51 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
           )
         );
       }
+    }
+  };
+
+  const limparMarcacaoFinal = () => {
+    Object.keys(camposEditadosRef.current).forEach((bId) => {
+      if (camposEditadosRef.current[bId]) {
+        delete camposEditadosRef.current[bId].encerranteFinal;
+      }
+    });
+    setDraftInputs((prev) => {
+      const copia = { ...prev };
+      Object.keys(copia).forEach((k) => {
+        if (k.endsWith(':encerranteFinal')) delete copia[k];
+      });
+      return copia;
+    });
+  };
+
+  // Sentido inverso: encerrante inicial do fechamento seguinte vira o final deste
+  const handleAlternarUsarEncerrantesSeguintes = (ativar: boolean) => {
+    toggleManualSeguinteRef.current = true;
+    limparMarcacaoFinal();
+    setUsarEncerrantesSeguintes(ativar);
+    setErroForm('');
+
+    if (fechamentoParaEditar && ativar && analiseSeguinte.fechamento) {
+      const bicosPorId = new Map<string, Bico>(bicos.map((b) => [b.id, b]));
+      setItensBicos((prev) =>
+        ordenarEncerrantesBicosCrescente(
+          prev.map((item) => {
+            const bicoObj = bicosPorId.get(item.bicoId);
+            const finalSeguinte = bicoObj
+              ? obterEncerranteInicialDeFechamento(bicoObj, analiseSeguinte.fechamento)
+              : obterEncerranteInicialDeFechamento(
+                  { id: item.bicoId, numero: item.numeroBico } as Bico,
+                  analiseSeguinte.fechamento
+                );
+            if (finalSeguinte <= 0) return item;
+            return recalcularItemEncerrante({
+              ...item,
+              encerranteFinal: finalSeguinte,
+            });
+          })
+        )
+      );
     }
   };
 
@@ -1122,6 +1222,69 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                 </div>
               )}
 
+              {/* Opção de Sequência Inversa: usar encerrantes iniciais do fechamento seguinte como finais (fechamento retroativo) */}
+              {itensBicos.length > 0 && analiseSeguinte.fechamento && (
+                <div
+                  className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    analiseSeguinte.segueSequenciaExata
+                      ? 'bg-sky-50/70 border-sky-200'
+                      : 'bg-amber-50/70 border-amber-200'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                          analiseSeguinte.segueSequenciaExata
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-amber-600 text-white'
+                        }`}
+                      >
+                        <Link2 className="w-3 h-3" />
+                        {analiseSeguinte.segueSequenciaExata
+                          ? 'Segue sequência'
+                          : 'Fora de sequência'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">
+                        {`Seguinte: ${analiseSeguinte.fechamento.data.split('-').reverse().join('/')} • ${analiseSeguinte.fechamento.turno}`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {analiseSeguinte.motivo} O encerrante inicial de cada bico nesse
+                      fechamento vira o encerrante final deste.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 cursor-pointer hover:bg-slate-50 select-none">
+                      <input
+                        type="checkbox"
+                        checked={usarEncerrantesSeguintes}
+                        onChange={(e) => handleAlternarUsarEncerrantesSeguintes(e.target.checked)}
+                        className="rounded text-sky-600 focus:ring-sky-500 w-4 h-4"
+                      />
+                      <span>
+                        {analiseSeguinte.segueSequenciaExata
+                          ? 'Usar encerrantes do fechamento seguinte'
+                          : 'Usar próximo seguinte mesmo assim'}
+                      </span>
+                    </label>
+
+                    {usarEncerrantesSeguintes && (
+                      <button
+                        type="button"
+                        onClick={() => handleAlternarUsarEncerrantesSeguintes(true)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold transition"
+                        title="Restaura os encerrantes finais a partir do fechamento seguinte"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reaplicar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {itensBicos.length === 0 ? (
                 <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-300 rounded-xl space-y-3">
                   <Fuel className="w-8 h-8 text-slate-400 mx-auto" />
@@ -1176,6 +1339,12 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                               analiseSequencia.fechamento
                             )
                           : 0;
+                        const encerranteSeguinteBico = analiseSeguinte.fechamento
+                          ? obterEncerranteInicialDeFechamento(
+                              { id: item.bicoId, numero: item.numeroBico } as Bico,
+                              analiseSeguinte.fechamento
+                            )
+                          : 0;
 
                         return (
                           <tr
@@ -1215,11 +1384,15 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                               {usarEncerrantesAnteriores && analiseSequencia.fechamento && (
                                 <div
                                   className={`text-[10px] font-semibold mt-0.5 ${
-                                    encerranteAnteriorBico > 0 ? 'text-emerald-700' : 'text-amber-700'
+                                    encerranteAnteriorBico > 0 && item.encerranteInicial === encerranteAnteriorBico
+                                      ? 'text-emerald-700'
+                                      : 'text-amber-700'
                                   }`}
                                 >
                                   {encerranteAnteriorBico > 0
-                                    ? 'Veio do fechamento anterior'
+                                    ? item.encerranteInicial === encerranteAnteriorBico
+                                      ? 'Veio do fechamento anterior'
+                                      : 'Diferente do fechamento anterior — confira'
                                     : 'Sem leitura no fechamento anterior — confira'}
                                 </div>
                               )}
@@ -1244,6 +1417,21 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                               {leituraInvalida && (
                                 <div className="text-[10px] text-red-700 font-semibold mt-0.5">
                                   Menor que o inicial
+                                </div>
+                              )}
+                              {usarEncerrantesSeguintes && analiseSeguinte.fechamento && (
+                                <div
+                                  className={`text-[10px] font-semibold mt-0.5 ${
+                                    encerranteSeguinteBico > 0 && item.encerranteFinal === encerranteSeguinteBico
+                                      ? 'text-sky-700'
+                                      : 'text-amber-700'
+                                  }`}
+                                >
+                                  {encerranteSeguinteBico > 0
+                                    ? item.encerranteFinal === encerranteSeguinteBico
+                                      ? 'Veio do fechamento seguinte'
+                                      : 'Diferente do fechamento seguinte — confira'
+                                    : 'Sem leitura no fechamento seguinte — confira'}
                                 </div>
                               )}
                             </td>
