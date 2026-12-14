@@ -4,6 +4,7 @@ import path from 'path';
 import { Bico, FechamentoCaixa } from '../src/types';
 import {
   criarItemEncerranteDeBico,
+  encontrarFechamentoAnteriorSequencia,
   obterEncerranteInicialBico,
   ordenarBicosCrescente,
   ordenarEncerrantesBicosCrescente,
@@ -115,7 +116,7 @@ runTest('Obtém encerrante inicial a partir do fechamento mais recente ordenado 
       id: 'fech-recente',
       postoId: 'posto-matriz-01',
       data: '2026-12-10',
-      turno: 'Turno 4 - Madrugada / 24h (00h - 06h)',
+      turno: 'Turno 3 - Parte 2 (00h - 06h)',
       caixaId: 'CX-01',
       funcionarioId: 'f1',
       totalInformado: 1500,
@@ -289,11 +290,122 @@ runTest('Ordena encerrantes salvos e verifica correções estruturais nos compon
   // Sem alert/window.confirm
   assert.equal(viewContent.includes('window.confirm'), false);
   assert.equal(modalNovoContent.includes('alert('), false);
-  // Turno 4 para posto 24h
-  assert.equal(modalNovoContent.includes('Turno 4'), true);
-  assert.equal(viewContent.includes('Turno 4'), true);
+  // Turno 3 dividido em Parte 1 (22h - 00h) e Parte 2 (00h - 06h), sem Turno 4
+  assert.equal(modalNovoContent.includes('Turno 3 - Parte 1 (22h - 00h)'), true);
+  assert.equal(modalNovoContent.includes('Turno 3 - Parte 2 (00h - 06h)'), true);
+  assert.equal(modalNovoContent.includes('Turno 4'), false);
+  assert.equal(viewContent.includes('Turno 3 - Parte 1'), true);
+  assert.equal(viewContent.includes('Turno 3 - Parte 2'), true);
+  assert.equal(viewContent.includes('Turno 4'), false);
+  const sobrasContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/features/sobras-faltas/SobrasFaltasView.tsx'),
+    'utf-8'
+  );
+  assert.equal(sobrasContent.includes('Turno 3 - Parte 1 (22h - 00h)'), true);
+  assert.equal(sobrasContent.includes('Turno 3 - Parte 2 (00h - 06h)'), true);
+  assert.equal(sobrasContent.includes('Turno 4'), false);
   // Ordenação crescente no PDF
   assert.equal(pdfContent.includes('ordenarEncerrantesBicosCrescente(fechamento.encerrantesBicos)'), true);
+  // Opção de usar encerrantes anteriores se seguir sequência
+  assert.equal(modalNovoContent.includes('Usar encerrantes anteriores'), true);
+  assert.equal(modalNovoContent.includes('encontrarFechamentoAnteriorSequencia'), true);
+});
+
+runTest('Detecta sequência direta de turnos (incluindo Turno 3 Parte 1 -> Parte 2 -> Turno 1) e respeita opção usarEncerrantesAnteriores', () => {
+  const criarFech = (
+    id: string,
+    data: string,
+    turno: string,
+    encFinalB1: number
+  ): FechamentoCaixa => ({
+    id,
+    postoId: 'posto-matriz-01',
+    data,
+    turno,
+    caixaId: 'CX-01',
+    funcionarioId: 'f1',
+    totalInformado: 1000,
+    totalConferido: 1000,
+    diferenca: 0,
+    tipoDiferenca: 'SEM_DIFERENCA',
+    encerrantesBicos: [
+      {
+        bicoId: 'b-1',
+        numeroBico: 1,
+        bomba: 'Bomba 01',
+        produto: 'Gasolina Comum',
+        lado: 'A',
+        encerranteInicial: encFinalB1 - 100,
+        encerranteFinal: encFinalB1,
+        litrosVendidos: 100,
+        precoLitro: 5.89,
+        valorTotal: 589,
+      },
+    ],
+    conferidoPor: 'Gerente',
+    status: 'CONFERIDO',
+    criadoEm: `${data}T12:00:00Z`,
+    atualizadoEm: `${data}T12:00:00Z`,
+  });
+
+  const historico: FechamentoCaixa[] = [
+    criarFech('f-t1', '2026-12-13', 'Turno 1 - Manhã (06h - 14h)', 2100),
+    criarFech('f-t2', '2026-12-13', 'Turno 2 - Tarde (14h - 22h)', 2350),
+    criarFech('f-t3-p1', '2026-12-13', 'Turno 3 - Parte 1 (22h - 00h)', 2500),
+  ];
+
+  // Turno 3 Parte 2 da madrugada seguinte (14/12 00h-06h) segue exatamente 13/12 Parte 1 (22h-00h)
+  const seqP2 = encontrarFechamentoAnteriorSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-14',
+    turnoAtual: 'Turno 3 - Parte 2 (00h - 06h)',
+    caixaIdAtual: 'CX-01',
+  });
+  assert.equal(seqP2.segueSequenciaExata, true);
+  assert.equal(seqP2.fechamento?.id, 'f-t3-p1');
+
+  // Mesmo se o operador registrar 13/12 Parte 2 com a mesma data do início do turno, segue sequência de 13/12 Parte 1
+  const seqP2MesmaData = encontrarFechamentoAnteriorSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-13',
+    turnoAtual: 'Turno 3 - Parte 2 (00h - 06h)',
+    caixaIdAtual: 'CX-01',
+  });
+  assert.equal(seqP2MesmaData.segueSequenciaExata, true);
+  assert.equal(seqP2MesmaData.fechamento?.id, 'f-t3-p1');
+
+  // Se pular a Parte 2 e tentar abrir 14/12 Turno 1 - Manhã direto, detecta quebra de sequência
+  const seqQuebrada = encontrarFechamentoAnteriorSequencia({
+    fechamentos: historico,
+    dataAtual: '2026-12-14',
+    turnoAtual: 'Turno 1 - Manhã (06h - 14h)',
+    caixaIdAtual: 'CX-01',
+  });
+  assert.equal(seqQuebrada.segueSequenciaExata, false);
+  assert.equal(seqQuebrada.fechamento?.id, 'f-t3-p1');
+
+  // Ao ativar usarEncerrantesAnteriores=true, herda exatamente 2500 (e ao desativar, zera para entrada manual)
+  const comAnterior = sincronizarItensBicosDinamicamente({
+    itensAtuais: [],
+    bicosAtuais: [bicosDesordenados[2]],
+    fechamentos: historico,
+    camposEditados: {},
+    modoEdicao: false,
+    fechamentoAnterior: seqP2.fechamento,
+    usarEncerrantesAnteriores: true,
+  });
+  assert.equal(comAnterior[0].encerranteInicial, 2500);
+
+  const semAnterior = sincronizarItensBicosDinamicamente({
+    itensAtuais: comAnterior,
+    bicosAtuais: [bicosDesordenados[2]],
+    fechamentos: historico,
+    camposEditados: {},
+    modoEdicao: false,
+    fechamentoAnterior: seqP2.fechamento,
+    usarEncerrantesAnteriores: false,
+  });
+  assert.equal(semAnterior[0].encerranteInicial, 0);
 });
 
 console.log(`\nResultado: ${aprovados}/${total} testes aprovados.`);

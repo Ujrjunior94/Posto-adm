@@ -90,6 +90,276 @@ export function recalcularItemEncerrante(item: ItemEncerranteBico): ItemEncerran
 }
 
 /**
+ * Subtrai dias de uma data ISO (YYYY-MM-DD) sem sofrer deslocamento de fuso horário.
+ */
+export function subtrairDiasISO(dataISO: string, dias: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dataISO || '').trim());
+  if (!match) return '';
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  const dt = new Date(Date.UTC(ano, mes - 1, dia - dias));
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toISOString().slice(0, 10);
+}
+
+export type TipoTurnoSequencia =
+  | 'T3_P2'
+  | 'T1'
+  | 'ADM'
+  | 'HORISTA'
+  | 'T2'
+  | 'T3_P1'
+  | 'T3_NOITE'
+  | 'OUTRO';
+
+/**
+ * Classifica o nome do turno em categorias padronizadas para ordenação e sequência.
+ */
+export function normalizarTipoTurno(turno: string): TipoTurnoSequencia {
+  const t = String(turno || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (t.includes('parte 2') || t.includes('00h - 06h') || t.includes('turno 4') || t.includes('madrugada')) {
+    return 'T3_P2';
+  }
+  if (t.includes('parte 1') || t.includes('22h - 00h')) {
+    return 'T3_P1';
+  }
+  if (t.includes('turno 1') || t.includes('manha') || t.includes('06h - 14h')) {
+    return 'T1';
+  }
+  if (t.includes('turno 2') || t.includes('tarde') || t.includes('14h - 22h')) {
+    return 'T2';
+  }
+  if (t.includes('turno 3') || t.includes('noite') || t.includes('22h - 06h')) {
+    return 'T3_NOITE';
+  }
+  if (t.includes('adm') || t.includes('08h - 17h')) {
+    return 'ADM';
+  }
+  if (t.includes('horista') || t.includes('09h - 18h')) {
+    return 'HORISTA';
+  }
+  return 'OUTRO';
+}
+
+/**
+ * Ordem cronológica do turno dentro do mesmo dia calendário (00h -> 23h59).
+ */
+export function obterOrdemCronologicaTurno(turno: string): number {
+  switch (normalizarTipoTurno(turno)) {
+    case 'T3_P2':
+      return 1;
+    case 'T1':
+      return 2;
+    case 'ADM':
+      return 3;
+    case 'HORISTA':
+      return 4;
+    case 'T2':
+      return 5;
+    case 'T3_P1':
+    case 'T3_NOITE':
+      return 6;
+    default:
+      return 7;
+  }
+}
+
+export interface ResultadoSequenciaFechamento {
+  fechamento: FechamentoCaixa | null;
+  segueSequenciaExata: boolean;
+  motivo: string;
+}
+
+function selecionarMelhorCandidatoFechamento(
+  candidatos: FechamentoCaixa[],
+  caixaIdAtual?: string
+): FechamentoCaixa | null {
+  if (candidatos.length === 0) return null;
+
+  const caixaNorm = String(caixaIdAtual || '').trim().toLowerCase();
+  const filtradosPorCaixa = caixaNorm
+    ? candidatos.filter((c) => String(c.caixaId || '').trim().toLowerCase() === caixaNorm)
+    : [];
+  const lista = filtradosPorCaixa.length > 0 ? filtradosPorCaixa : candidatos;
+
+  return [...lista].sort((a, b) => {
+    const dataCmp = String(b.data || '').localeCompare(String(a.data || ''));
+    if (dataCmp !== 0) return dataCmp;
+    const ordemCmp = obterOrdemCronologicaTurno(b.turno) - obterOrdemCronologicaTurno(a.turno);
+    if (ordemCmp !== 0) return ordemCmp;
+    const atualCmp = String(b.atualizadoEm || b.criadoEm || '').localeCompare(
+      String(a.atualizadoEm || a.criadoEm || '')
+    );
+    if (atualCmp !== 0) return atualCmp;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  })[0];
+}
+
+/**
+ * Localiza o fechamento anterior correspondente à data e turno atuais e informa se há
+ * continuidade direta na sequência dos turnos (T1 -> T2 -> T3 Parte 1 -> T3 Parte 2 -> T1).
+ */
+export function encontrarFechamentoAnteriorSequencia(params: {
+  fechamentos: FechamentoCaixa[];
+  dataAtual: string;
+  turnoAtual: string;
+  caixaIdAtual?: string;
+  excluirFechamentoId?: string;
+}): ResultadoSequenciaFechamento {
+  const { fechamentos, dataAtual, turnoAtual, caixaIdAtual, excluirFechamentoId } = params;
+
+  const candidatos = (fechamentos || []).filter(
+    (f) =>
+      f.id !== excluirFechamentoId &&
+      Boolean(f.data) &&
+      Array.isArray(f.encerrantesBicos) &&
+      f.encerrantesBicos.length > 0
+  );
+
+  if (candidatos.length === 0) {
+    return {
+      fechamento: null,
+      segueSequenciaExata: false,
+      motivo: 'Nenhum fechamento anterior registrado com leitura de encerrantes.',
+    };
+  }
+
+  const tipoAtual = normalizarTipoTurno(turnoAtual);
+  const diaAnterior = subtrairDiasISO(dataAtual, 1);
+  const postoUsaTurno3 = candidatos.some((f) => {
+    const tipo = normalizarTipoTurno(f.turno);
+    return tipo === 'T3_P1' || tipo === 'T3_P2' || tipo === 'T3_NOITE';
+  });
+
+  const buscarExato = (predicado: (f: FechamentoCaixa, tipo: TipoTurnoSequencia) => boolean) =>
+    selecionarMelhorCandidatoFechamento(
+      candidatos.filter((f) => predicado(f, normalizarTipoTurno(f.turno))),
+      caixaIdAtual
+    );
+
+  if (tipoAtual === 'T3_P2') {
+    const deOntemP1 = diaAnterior
+      ? buscarExato((f, tipo) => f.data === diaAnterior && tipo === 'T3_P1')
+      : null;
+    if (deOntemP1) {
+      return {
+        fechamento: deOntemP1,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do Turno 3 - Parte 1 (22h - 00h) do dia anterior.',
+      };
+    }
+    const deHojeP1 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T3_P1');
+    if (deHojeP1) {
+      return {
+        fechamento: deHojeP1,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do Turno 3 - Parte 1 (22h - 00h).',
+      };
+    }
+  } else if (tipoAtual === 'T1') {
+    const deHojeP2 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T3_P2');
+    if (deHojeP2) {
+      return {
+        fechamento: deHojeP2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do Turno 3 - Parte 2 (00h - 06h).',
+      };
+    }
+    const deOntemNoite = diaAnterior
+      ? buscarExato(
+          (f, tipo) => f.data === diaAnterior && (tipo === 'T3_P2' || tipo === 'T3_NOITE')
+        )
+      : null;
+    if (deOntemNoite) {
+      return {
+        fechamento: deOntemNoite,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do fechamento da madrugada/noite anterior.',
+      };
+    }
+    if (!postoUsaTurno3 && diaAnterior) {
+      const deOntemT2 = buscarExato((f, tipo) => f.data === diaAnterior && tipo === 'T2');
+      if (deOntemT2) {
+        return {
+          fechamento: deOntemT2,
+          segueSequenciaExata: true,
+          motivo: 'Segue sequência direta do Turno 2 - Tarde do dia anterior.',
+        };
+      }
+    }
+  } else if (tipoAtual === 'T2') {
+    const deHojeT1 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T1');
+    if (deHojeT1) {
+      return {
+        fechamento: deHojeT1,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do Turno 1 - Manhã (06h - 14h).',
+      };
+    }
+  } else if (tipoAtual === 'T3_P1' || tipoAtual === 'T3_NOITE') {
+    const deHojeT2 = buscarExato((f, tipo) => f.data === dataAtual && tipo === 'T2');
+    if (deHojeT2) {
+      return {
+        fechamento: deHojeT2,
+        segueSequenciaExata: true,
+        motivo: 'Segue sequência direta do Turno 2 - Tarde (14h - 22h).',
+      };
+    }
+  }
+
+  // Fallback: busca o fechamento cronologicamente anterior mais recente (sem sequência exata)
+  const ordemAtual = obterOrdemCronologicaTurno(turnoAtual);
+  const anterioresCronologicos = candidatos.filter((f) => {
+    if (f.data < dataAtual) return true;
+    if (f.data === dataAtual) {
+      return obterOrdemCronologicaTurno(f.turno) < ordemAtual;
+    }
+    return false;
+  });
+
+  const ultimoAnterior = selecionarMelhorCandidatoFechamento(
+    anterioresCronologicos,
+    caixaIdAtual
+  );
+
+  if (ultimoAnterior) {
+    return {
+      fechamento: ultimoAnterior,
+      segueSequenciaExata: false,
+      motivo:
+        'O fechamento imediatamente anterior na sequência não foi localizado. Há um fechamento mais antigo disponível.',
+    };
+  }
+
+  return {
+    fechamento: null,
+    segueSequenciaExata: false,
+    motivo: 'Nenhum fechamento anterior localizado antes desta data e turno.',
+  };
+}
+
+/**
+ * Obtém o encerrante final de um bico específico a partir de um fechamento informado.
+ */
+export function obterEncerranteDeFechamento(
+  bico: Bico,
+  fechamento: FechamentoCaixa | null | undefined
+): number {
+  if (!fechamento?.encerrantesBicos) return 0;
+  const encontrado = fechamento.encerrantesBicos.find(
+    (it) => it.bicoId === bico.id || Number(it.numeroBico) === Number(bico.numero)
+  );
+  return encontrado && Number(encontrado.encerranteFinal) > 0
+    ? Number(encontrado.encerranteFinal)
+    : 0;
+}
+
+/**
  * Determina o encerrante inicial mais recente para o bico, considerando
  * o campo `ultimoEncerrante` do cadastro e o histórico ordenado dos fechamentos.
  */
@@ -124,9 +394,13 @@ export function obterEncerranteInicialBico(
 export function criarItemEncerranteDeBico(
   bico: Bico,
   fechamentosOrdenados: FechamentoCaixa[],
-  excluirFechamentoId?: string
+  excluirFechamentoId?: string,
+  encerranteInicialOverride?: number
 ): ItemEncerranteBico {
-  const inicial = obterEncerranteInicialBico(bico, fechamentosOrdenados, excluirFechamentoId);
+  const inicial =
+    encerranteInicialOverride !== undefined
+      ? Math.max(0, encerranteInicialOverride)
+      : obterEncerranteInicialBico(bico, fechamentosOrdenados, excluirFechamentoId);
   const calculoPreco = calcularPrecoEfetivoBico(bico);
 
   return {
@@ -165,8 +439,20 @@ export function sincronizarItensBicosDinamicamente(params: {
   fechamentos: FechamentoCaixa[];
   camposEditados: CamposEditadosBicoMap;
   modoEdicao: boolean;
+  fechamentoAnterior?: FechamentoCaixa | null;
+  usarEncerrantesAnteriores?: boolean;
+  usarCadastroComoFallback?: boolean;
 }): ItemEncerranteBico[] {
-  const { itensAtuais, bicosAtuais, fechamentos, camposEditados, modoEdicao } = params;
+  const {
+    itensAtuais,
+    bicosAtuais,
+    fechamentos,
+    camposEditados,
+    modoEdicao,
+    fechamentoAnterior,
+    usarEncerrantesAnteriores,
+    usarCadastroComoFallback = false,
+  } = params;
   const fechamentosOrdenados = ordenarFechamentosMaisRecentes(fechamentos);
   const bicosOrdenados = ordenarBicosCrescente(
     bicosAtuais.filter((b) => b.status !== 'INATIVO')
@@ -195,7 +481,27 @@ export function sincronizarItensBicosDinamicamente(params: {
 
   const resultado: ItemEncerranteBico[] = fonteBicos.map((bico) => {
     const existente = atualPorId.get(bico.id);
-    const baseItem = criarItemEncerranteDeBico(bico, fechamentosOrdenados);
+
+    let inicialOverride: number | undefined;
+    if (usarEncerrantesAnteriores === true) {
+      if (fechamentoAnterior) {
+        const doAnterior = obterEncerranteDeFechamento(bico, fechamentoAnterior);
+        inicialOverride = doAnterior > 0 ? doAnterior : Number(bico.ultimoEncerrante) || 0;
+      } else if (usarCadastroComoFallback) {
+        inicialOverride = Number(bico.ultimoEncerrante) || 0;
+      } else {
+        inicialOverride = 0;
+      }
+    } else if (usarEncerrantesAnteriores === false) {
+      inicialOverride = usarCadastroComoFallback ? Number(bico.ultimoEncerrante) || 0 : 0;
+    }
+
+    const baseItem = criarItemEncerranteDeBico(
+      bico,
+      fechamentosOrdenados,
+      undefined,
+      inicialOverride
+    );
     if (!existente) {
       return baseItem;
     }

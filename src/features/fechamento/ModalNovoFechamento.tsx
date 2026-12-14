@@ -13,6 +13,8 @@ import { PostoSubcollectionRepository, registrarAuditoria } from '../../reposito
 import { formatarMoeda } from '../../utils/calculations';
 import {
   CamposEditadosBicoMap,
+  encontrarFechamentoAnteriorSequencia,
+  obterEncerranteDeFechamento,
   ordenarEncerrantesBicosCrescente,
   recalcularItemEncerrante,
   sincronizarItensBicosDinamicamente,
@@ -32,6 +34,8 @@ import {
   Calculator,
   UserCheck,
   Sparkles,
+  Link2,
+  RotateCcw,
 } from 'lucide-react';
 
 const repoFechamento = new PostoSubcollectionRepository<FechamentoCaixa>('fechamentos');
@@ -79,11 +83,26 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState('');
 
-  // Itens dos Encerrantes dos Bicos
+  // Itens dos Encerrantes dos Bicos e controle de sequência
   const [itensBicos, setItensBicos] = useState<ItemEncerranteBico[]>([]);
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
+  const [usarEncerrantesAnteriores, setUsarEncerrantesAnteriores] = useState<boolean>(false);
+  const [usarCadastroFallback, setUsarCadastroFallback] = useState<boolean>(false);
   const camposEditadosRef = useRef<CamposEditadosBicoMap>({});
   const sessaoAbertaRef = useRef<string>('');
+  const toggleManualSequenciaRef = useRef<boolean>(false);
+
+  const analiseSequencia = useMemo(
+    () =>
+      encontrarFechamentoAnteriorSequencia({
+        fechamentos,
+        dataAtual: dataFechamento,
+        turnoAtual: turno,
+        caixaIdAtual: caixaId,
+        excluirFechamentoId: fechamentoParaEditar?.id,
+      }),
+    [fechamentos, dataFechamento, turno, caixaId, fechamentoParaEditar?.id]
+  );
 
   // Itens Detalhados de Recolhimento
   const [pix, setPix] = useState<number>(0);
@@ -101,6 +120,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     if (!isOpen) {
       sessaoAbertaRef.current = '';
       camposEditadosRef.current = {};
+      toggleManualSequenciaRef.current = false;
       setDraftInputs({});
       setErroForm('');
       return;
@@ -110,6 +130,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     if (sessaoAbertaRef.current === chaveSessao) return;
     sessaoAbertaRef.current = chaveSessao;
     camposEditadosRef.current = {};
+    toggleManualSequenciaRef.current = false;
     setDraftInputs({});
     setErroForm('');
     setAbaAtiva('BICOS');
@@ -121,6 +142,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       setFuncionarioId(fechamentoParaEditar.funcionarioId);
       setObservacao(fechamentoParaEditar.observacao || '');
       setOutrasVendasPista(fechamentoParaEditar.outrasVendasPista || 0);
+      setUsarEncerrantesAnteriores(false);
+      setUsarCadastroFallback(false);
 
       const bicosSalvosOrdenados = ordenarEncerrantesBicosCrescente(
         fechamentoParaEditar.encerrantesBicos || []
@@ -143,6 +166,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
             fechamentos,
             camposEditados: camposEditadosRef.current,
             modoEdicao: false,
+            usarEncerrantesAnteriores: false,
+            usarCadastroComoFallback: fechamentos.length === 0,
           })
         );
       }
@@ -160,10 +185,22 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       return;
     }
 
-    // Novo fechamento: zera campos de sessão anterior e inicializa bicos em ordem crescente
-    setDataFechamento(new Date().toISOString().slice(0, 10));
-    setTurno('Turno 1 - Manhã (06h - 14h)');
-    setCaixaId('CX-01 (Pista Principal)');
+    // Novo fechamento: zera campos de sessão anterior e verifica sequência automática
+    const dataInicial = new Date().toISOString().slice(0, 10);
+    const turnoInicial = 'Turno 1 - Manhã (06h - 14h)';
+    const caixaInicial = 'CX-01 (Pista Principal)';
+    const seqInicial = encontrarFechamentoAnteriorSequencia({
+      fechamentos,
+      dataAtual: dataInicial,
+      turnoAtual: turnoInicial,
+      caixaIdAtual: caixaInicial,
+    });
+    const usarPrevInicial = seqInicial.segueSequenciaExata;
+    const cadastroFallbackInicial = fechamentos.length === 0;
+
+    setDataFechamento(dataInicial);
+    setTurno(turnoInicial);
+    setCaixaId(caixaInicial);
     const primeiroFunc = funcionarios.find((f) => f.status === 'ATIVO') || funcionarios[0];
     setFuncionarioId(primeiroFunc?.id || '');
     setObservacao('');
@@ -177,6 +214,8 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     setDespesaDescricao('');
     setOutros(0);
     setOutrosDescricao('');
+    setUsarEncerrantesAnteriores(usarPrevInicial);
+    setUsarCadastroFallback(cadastroFallbackInicial);
 
     setItensBicos(
       sincronizarItensBicosDinamicamente({
@@ -185,11 +224,22 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         fechamentos,
         camposEditados: camposEditadosRef.current,
         modoEdicao: false,
+        fechamentoAnterior: seqInicial.fechamento,
+        usarEncerrantesAnteriores: usarPrevInicial,
+        usarCadastroComoFallback: cadastroFallbackInicial,
       })
     );
   }, [isOpen, fechamentoParaEditar]);
 
-  // Atualização dinâmica em tempo real quando bicos ou fechamentos mudam na nuvem sem apagar o que o usuário digitou
+  // Quando data/turno/caixa mudam em um novo fechamento, atualiza a sugestão automática se o usuário não travou manualmente
+  useEffect(() => {
+    if (!isOpen || fechamentoParaEditar) return;
+    if (toggleManualSequenciaRef.current) return;
+    setUsarEncerrantesAnteriores(analiseSequencia.segueSequenciaExata);
+    setUsarCadastroFallback(fechamentos.length === 0);
+  }, [isOpen, fechamentoParaEditar, analiseSequencia.segueSequenciaExata, fechamentos.length]);
+
+  // Atualização dinâmica em tempo real quando bicos, fechamentos ou opção de sequência mudam sem apagar o que o usuário digitou
   useEffect(() => {
     if (!isOpen) return;
     setItensBicos((prev) =>
@@ -199,9 +249,20 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         fechamentos,
         camposEditados: camposEditadosRef.current,
         modoEdicao: Boolean(fechamentoParaEditar),
+        fechamentoAnterior: analiseSequencia.fechamento,
+        usarEncerrantesAnteriores,
+        usarCadastroComoFallback: usarCadastroFallback,
       })
     );
-  }, [isOpen, bicos, fechamentos, fechamentoParaEditar]);
+  }, [
+    isOpen,
+    bicos,
+    fechamentos,
+    fechamentoParaEditar,
+    analiseSequencia.fechamento,
+    usarEncerrantesAnteriores,
+    usarCadastroFallback,
+  ]);
 
   // Garante seleção automática de funcionário caso a lista carregue após a abertura do modal
   useEffect(() => {
@@ -251,6 +312,87 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         })
       )
     );
+  };
+
+  const limparMarcacaoInicial = () => {
+    Object.keys(camposEditadosRef.current).forEach((bId) => {
+      if (camposEditadosRef.current[bId]) {
+        delete camposEditadosRef.current[bId].encerranteInicial;
+      }
+    });
+    setDraftInputs((prev) => {
+      const copia = { ...prev };
+      Object.keys(copia).forEach((k) => {
+        if (k.endsWith(':encerranteInicial')) delete copia[k];
+      });
+      return copia;
+    });
+  };
+
+  const handleAlternarUsarEncerrantesAnteriores = (ativar: boolean) => {
+    toggleManualSequenciaRef.current = true;
+    limparMarcacaoInicial();
+    setUsarEncerrantesAnteriores(ativar);
+    setUsarCadastroFallback(false);
+    setErroForm('');
+
+    if (fechamentoParaEditar) {
+      if (ativar && analiseSequencia.fechamento) {
+        const bicosPorId = new Map<string, Bico>(bicos.map((b) => [b.id, b]));
+        setItensBicos((prev) =>
+          ordenarEncerrantesBicosCrescente(
+            prev.map((item) => {
+              const bicoObj = bicosPorId.get(item.bicoId);
+              const inicialAnterior = bicoObj
+                ? obterEncerranteDeFechamento(bicoObj, analiseSequencia.fechamento)
+                : obterEncerranteDeFechamento(
+                    { id: item.bicoId, numero: item.numeroBico } as Bico,
+                    analiseSequencia.fechamento
+                  );
+              if (inicialAnterior <= 0) return item;
+              const editadoFinal = camposEditadosRef.current[item.bicoId]?.encerranteFinal;
+              return recalcularItemEncerrante({
+                ...item,
+                encerranteInicial: inicialAnterior,
+                encerranteFinal:
+                  editadoFinal || item.encerranteFinal > item.encerranteInicial
+                    ? item.encerranteFinal
+                    : inicialAnterior,
+              });
+            })
+          )
+        );
+      }
+    }
+  };
+
+  const handleAplicarCadastro = () => {
+    toggleManualSequenciaRef.current = true;
+    limparMarcacaoInicial();
+    setUsarEncerrantesAnteriores(false);
+    setUsarCadastroFallback(true);
+    setErroForm('');
+
+    if (fechamentoParaEditar) {
+      const bicosPorId = new Map<string, Bico>(bicos.map((b) => [b.id, b]));
+      setItensBicos((prev) =>
+        ordenarEncerrantesBicosCrescente(
+          prev.map((item) => {
+            const bicoObj = bicosPorId.get(item.bicoId);
+            const inicialCadastro = Number(bicoObj?.ultimoEncerrante) || 0;
+            const editadoFinal = camposEditadosRef.current[item.bicoId]?.encerranteFinal;
+            return recalcularItemEncerrante({
+              ...item,
+              encerranteInicial: inicialCadastro,
+              encerranteFinal:
+                editadoFinal || item.encerranteFinal > item.encerranteInicial
+                  ? item.encerranteFinal
+                  : inicialCadastro,
+            });
+          })
+        )
+      );
+    }
   };
 
   const handleFinalizarEdicaoCampoBico = (
@@ -590,15 +732,15 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
               >
                 <option value="Turno 1 - Manhã (06h - 14h)">Turno 1 — Manhã (06h - 14h)</option>
                 <option value="Turno 2 - Tarde (14h - 22h)">Turno 2 — Tarde (14h - 22h)</option>
-                <option value="Turno 3 - Noite (22h - 06h)">Turno 3 — Noite (22h - 06h)</option>
-                <option value="Turno 4 - Madrugada / 24h (00h - 06h)">Turno 4 — Madrugada / Posto 24h (00h - 06h)</option>
+                <option value="Turno 3 - Parte 1 (22h - 00h)">Turno 3 — Parte 1 (22h - 00h)</option>
+                <option value="Turno 3 - Parte 2 (00h - 06h)">Turno 3 — Parte 2 (00h - 06h)</option>
                 <option value="Turno Horista">Turno Horista (09h - 18h)</option>
                 <option value="Turno ADM (08h - 17h)">Turno ADM — Administrativo (08h - 17h)</option>
                 {![
                   'Turno 1 - Manhã (06h - 14h)',
                   'Turno 2 - Tarde (14h - 22h)',
-                  'Turno 3 - Noite (22h - 06h)',
-                  'Turno 4 - Madrugada / 24h (00h - 06h)',
+                  'Turno 3 - Parte 1 (22h - 00h)',
+                  'Turno 3 - Parte 2 (00h - 06h)',
                   'Turno Horista',
                   'Turno ADM (08h - 17h)',
                 ].includes(turno) && <option value={turno}>{turno}</option>}
@@ -668,6 +810,93 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                   </button>
                 )}
               </div>
+
+              {/* Opção de Sequência: Usar encerrantes do fechamento anterior */}
+              {itensBicos.length > 0 && (
+                <div
+                  className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    analiseSequencia.segueSequenciaExata
+                      ? 'bg-emerald-50/70 border-emerald-200'
+                      : analiseSequencia.fechamento
+                      ? 'bg-amber-50/70 border-amber-200'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                          analiseSequencia.segueSequenciaExata
+                            ? 'bg-emerald-600 text-white'
+                            : analiseSequencia.fechamento
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-600 text-white'
+                        }`}
+                      >
+                        <Link2 className="w-3 h-3" />
+                        {analiseSequencia.segueSequenciaExata
+                          ? 'Segue sequência'
+                          : analiseSequencia.fechamento
+                          ? 'Fora de sequência'
+                          : 'Sem histórico anterior'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">
+                        {analiseSequencia.fechamento
+                          ? `Anterior: ${analiseSequencia.fechamento.data.split('-').reverse().join('/')} • ${analiseSequencia.fechamento.turno}`
+                          : analiseSequencia.motivo}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {analiseSequencia.segueSequenciaExata
+                        ? analiseSequencia.motivo
+                        : analiseSequencia.fechamento
+                        ? analiseSequencia.motivo
+                        : 'Você pode preencher os encerrantes iniciais manualmente ou carregar do cadastro dos bicos.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {analiseSequencia.fechamento && (
+                      <label className="min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 cursor-pointer hover:bg-slate-50 select-none">
+                        <input
+                          type="checkbox"
+                          checked={usarEncerrantesAnteriores}
+                          onChange={(e) => handleAlternarUsarEncerrantesAnteriores(e.target.checked)}
+                          className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4"
+                        />
+                        <span>
+                          {analiseSequencia.segueSequenciaExata
+                            ? 'Usar encerrantes anteriores'
+                            : 'Usar último anterior mesmo assim'}
+                        </span>
+                      </label>
+                    )}
+
+                    {usarEncerrantesAnteriores && analiseSequencia.fechamento && (
+                      <button
+                        type="button"
+                        onClick={() => handleAlternarUsarEncerrantesAnteriores(true)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition"
+                        title="Restaura os encerrantes iniciais a partir do fechamento anterior"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reaplicar
+                      </button>
+                    )}
+
+                    {!usarEncerrantesAnteriores && (
+                      <button
+                        type="button"
+                        onClick={handleAplicarCadastro}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold transition"
+                        title="Preenche com o último encerrante salvo no cadastro de cada bico"
+                      >
+                        Usar do cadastro
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {itensBicos.length === 0 ? (
                 <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-300 rounded-xl space-y-3">
