@@ -29,6 +29,10 @@ export function traduzirErroFirebaseAuth(
     (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
 
   switch (code) {
+    case 'auth/timeout':
+      return rawMsg && !rawMsg.startsWith('Firebase:')
+        ? rawMsg
+        : 'A operação demorou demais para responder. Verifique sua conexão com a internet e tente novamente.';
     case 'auth/popup-closed-by-user':
       return 'A janela de login com Google foi fechada antes da conclusão. Tente novamente.';
     case 'auth/cancelled-popup-request':

@@ -14,6 +14,17 @@ import { auth, googleProvider, db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types';
 import { resolverIdentificadorAcesso } from '../utils/authIdentifier';
 import { traduzirErroFirebaseAuth } from '../utils/authErrors';
+import {
+  comTimeout,
+  isAuthTimeout,
+  MENSAGEM_TIMEOUT_LOGIN,
+  MENSAGEM_TIMEOUT_SESSAO,
+} from '../utils/authTimeout';
+
+// Limites para nenhuma etapa da sessão/login travar a tela indefinidamente.
+const TIMEOUT_PERFIL_MS = 15000;
+const TIMEOUT_LOGIN_MS = 20000;
+const TIMEOUT_LOGIN_GOOGLE_MS = 60000; // pop-up: usuário pode demorar escolhendo a conta
 import { isFirestorePermissionDenied } from '../repositories/firestoreRepository';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'ubirajaraaux@gmail.com';
@@ -56,17 +67,22 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 async function lerPerfilComRetry(fbUser: FirebaseUser) {
   const userDocRef = doc(db, 'usuarios', fbUser.uid);
+  const ler = () => comTimeout(getDoc(userDocRef), TIMEOUT_PERFIL_MS, MENSAGEM_TIMEOUT_SESSAO);
   try {
-    return { userDocRef, snap: await getDoc(userDocRef) };
+    return { userDocRef, snap: await ler() };
   } catch (err) {
+    // Timeout já esperou o limite: não repete, senão a tela dobra a espera.
+    if (isAuthTimeout(err)) throw err;
     if (isFirestorePermissionDenied(err)) {
       // Garante propagação do token recém-emitido antes de concluir erro de permissão
-      await fbUser.getIdToken(true).catch(() => {});
-      return { userDocRef, snap: await getDoc(userDocRef) };
+      await comTimeout(fbUser.getIdToken(true), TIMEOUT_PERFIL_MS, MENSAGEM_TIMEOUT_SESSAO).catch(
+        () => {}
+      );
+      return { userDocRef, snap: await ler() };
     }
     // Nova tentativa curta para falhas transitórias de rede logo após login
     await new Promise((resolve) => setTimeout(resolve, 250));
-    return { userDocRef, snap: await getDoc(userDocRef) };
+    return { userDocRef, snap: await ler() };
   }
 }
 
@@ -82,6 +98,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cadastroEmAndamentoRef = useRef<boolean>(false);
   // Evita disparos duplicados do pop-up Google (auth/cancelled-popup-request)
   const googleLoginEmAndamentoRef = useRef<boolean>(false);
+  // Geração do callback de sessão: resultado tardio de uma tentativa antiga
+  // (ex.: leitura que estourou o timeout e concluiu depois) não sobrescreve
+  // o estado de uma tentativa mais nova.
+  const sessaoGeracaoRef = useRef<number>(0);
 
   const clearAuthError = () => setAuthError(null);
 
@@ -131,11 +151,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      const geracao = ++sessaoGeracaoRef.current;
+      const aindaValida = () => sessaoGeracaoRef.current === geracao;
       setCurrentUser(fbUser);
 
       if (fbUser) {
         try {
           const { userDocRef, snap } = await lerPerfilComRetry(fbUser);
+          if (!aindaValida()) return;
 
           if (snap.exists()) {
             const data = snap.data() as UserProfile;
@@ -154,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } else {
             // Enquanto registerAccess conclui a gravação inicial em /usuarios/{uid}, não exibe erro falso
             if (cadastroEmAndamentoRef.current) {
-              setLoading(false);
+              if (aindaValida()) setLoading(false);
               return;
             }
 
@@ -186,16 +209,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               atualizadoEm: agora,
             };
 
-            await setDoc(userDocRef, perfilAutoProvisionado, { merge: true });
+            await comTimeout(
+              setDoc(userDocRef, perfilAutoProvisionado, { merge: true }),
+              TIMEOUT_PERFIL_MS,
+              MENSAGEM_TIMEOUT_SESSAO
+            );
+            if (!aindaValida()) return;
             setUserProfile(perfilAutoProvisionado);
             setPostoId(perfilAutoProvisionado.postoId);
             setAuthError(null);
           }
         } catch (err) {
+          if (!aindaValida()) return;
           console.error('[Segurança] Falha de leitura do perfil no Firestore:', err);
           if (!cadastroEmAndamentoRef.current) {
             setUserProfile(null);
-            if (isFirestorePermissionDenied(err)) {
+            if (isAuthTimeout(err)) {
+              setAuthError(MENSAGEM_TIMEOUT_SESSAO);
+            } else if (isFirestorePermissionDenied(err)) {
               setAuthError(
                 'Acesso bloqueado pelas regras de segurança do Firestore ao validar seu perfil. Confirme que as regras estão atualizadas ou entre com a conta autorizada.'
               );
@@ -208,8 +239,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         setUserProfile(null);
+        setAuthError(null);
       }
-      setLoading(false);
+      // finally da geração atual: loading sempre desliga, mesmo com timeout/erro.
+      if (aindaValida()) setLoading(false);
     });
 
     return () => unsubscribe();
@@ -220,7 +253,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     googleLoginEmAndamentoRef.current = true;
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await comTimeout(
+        signInWithPopup(auth, googleProvider),
+        TIMEOUT_LOGIN_GOOGLE_MS,
+        MENSAGEM_TIMEOUT_LOGIN
+      );
     } catch (err: unknown) {
       const mensagem = traduzirErroFirebaseAuth(err, { modo: 'GOOGLE' });
       console.warn('Erro no login Google:', err);
@@ -260,7 +297,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       let cred;
       try {
-        cred = await createUserWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha);
+        cred = await comTimeout(
+          createUserWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha),
+          TIMEOUT_LOGIN_MS,
+          MENSAGEM_TIMEOUT_LOGIN
+        );
       } catch (err: unknown) {
         throw new Error(
           traduzirErroFirebaseAuth(err, {
@@ -273,13 +314,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const fbUser = cred.user;
       try {
-        await updateProfile(fbUser, { displayName: nomeLimpo });
+        await comTimeout(updateProfile(fbUser, { displayName: nomeLimpo }), 5000, MENSAGEM_TIMEOUT_LOGIN);
       } catch {
         // Atualização de displayName é secundária; não bloqueia o cadastro
       }
 
       // Garante que o token recém-emitido esteja ativo antes da escrita no Firestore
-      await fbUser.getIdToken(true).catch(() => {});
+      await comTimeout(fbUser.getIdToken(true), TIMEOUT_PERFIL_MS, MENSAGEM_TIMEOUT_SESSAO).catch(
+        () => {}
+      );
 
       const agora = new Date().toISOString();
       const novoPerfil: UserProfile = {
@@ -295,8 +338,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       try {
-        await setDoc(doc(db, 'usuarios', fbUser.uid), novoPerfil, { merge: true });
+        await comTimeout(
+          setDoc(doc(db, 'usuarios', fbUser.uid), novoPerfil, { merge: true }),
+          TIMEOUT_PERFIL_MS,
+          MENSAGEM_TIMEOUT_SESSAO
+        );
       } catch (firestoreErr) {
+        if (isAuthTimeout(firestoreErr)) {
+          // Escrita pode concluir em segundo plano; não apaga a conta por
+          // ambiguidade de timeout. Encerra a sessão e pede nova tentativa.
+          await fbSignOut(auth).catch(() => {});
+          throw new Error(MENSAGEM_TIMEOUT_SESSAO);
+        }
         // Evita usuário órfão no Firebase Auth sem documento de perfil correspondente
         try {
           await deleteUser(fbUser);
@@ -333,7 +386,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const identificadorResolvido = resolverIdentificadorAcesso(raw);
 
     try {
-      await signInWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha);
+      await comTimeout(
+        signInWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha),
+        TIMEOUT_LOGIN_MS,
+        MENSAGEM_TIMEOUT_LOGIN
+      );
     } catch (err: unknown) {
       throw new Error(
         traduzirErroFirebaseAuth(err, {
@@ -346,8 +403,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
+    sessaoGeracaoRef.current += 1;
     try {
-      await fbSignOut(auth);
+      await comTimeout(fbSignOut(auth), TIMEOUT_LOGIN_MS, MENSAGEM_TIMEOUT_LOGIN);
     } catch (e) {
       console.warn('Erro ao deslogar:', e);
     }

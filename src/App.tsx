@@ -265,6 +265,18 @@ const MainApp: React.FC = () => {
   const [erroAuth, setErroAuth] = useState('');
   const [autenticando, setAutenticando] = useState(false);
   const [autenticandoGoogle, setAutenticandoGoogle] = useState(false);
+  const [sessaoDemorando, setSessaoDemorando] = useState(false);
+
+  // Se a validação da sessão passar de alguns segundos, oferece saída
+  // (recarregar) em vez de deixar o spinner eterno na tela.
+  useEffect(() => {
+    if (!authLoading) {
+      setSessaoDemorando(false);
+      return;
+    }
+    const timer = setTimeout(() => setSessaoDemorando(true), 8000);
+    return () => clearTimeout(timer);
+  }, [authLoading]);
 
   // States dos dados operacionais reais em tempo real
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
@@ -481,9 +493,26 @@ const MainApp: React.FC = () => {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 text-sm font-semibold">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
-          <span>Carregando sessão...</span>
+        <div className="flex flex-col items-center gap-4 text-center max-w-sm">
+          <div className="flex items-center gap-3 text-sm font-semibold">
+            <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+            <span>Carregando sessão...</span>
+          </div>
+          {sessaoDemorando && (
+            <>
+              <p className="text-xs text-slate-400">
+                Está demorando mais que o normal. Verifique sua conexão com a internet e, se não
+                entrar, recarregue a página para tentar de novo.
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl transition cursor-pointer"
+              >
+                Recarregar e tentar de novo
+              </button>
+            </>
+          )}
         </div>
       </div>
     );
