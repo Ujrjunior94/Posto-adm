@@ -80,6 +80,34 @@ export function normalizarTextoComparacao(str: string): string {
     .trim();
 }
 
+const STOP_WORDS_NOME = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
+
+function distanciaLevenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function tokensSignificativos(norm: string): string[] {
+  return norm.split(' ').filter((t) => t.length >= 1 && !STOP_WORDS_NOME.has(t));
+}
+
 /**
  * Concilia o nome lido na escala com a lista de funcionários cadastrados no posto
  */
@@ -110,39 +138,58 @@ export function conciliarFuncionarioPorNome(
   const exato = listaFuncs.find((f) => normalizarTextoComparacao(f?.nome || '') === normLido);
   if (exato) return exato;
 
-  const stopWords = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
-  const tokensLido = normLido.split(' ').filter((t) => t.length >= 2 && !stopWords.has(t));
+  const tokensLido = tokensSignificativos(normLido);
 
-  // 2. Match por inclusão ou primeiro + último nome
+  // 2. Match por inclusão, primeiro+último nome ou abreviações ("Joao S.", "J. Silva")
+  const candidatos: typeof listaFuncs = [];
   for (const f of listaFuncs) {
     const normCad = normalizarTextoComparacao(f?.nome || '');
     if (!normCad) continue;
 
     if (normCad.includes(normLido) || normLido.includes(normCad)) {
-      return f;
+      candidatos.push(f);
+      continue;
     }
 
-    const tokensCad = normCad.split(' ').filter((t) => t.length >= 2 && !stopWords.has(t));
+    const tokensCad = tokensSignificativos(normCad);
     if (tokensLido.length >= 2 && tokensCad.length >= 2) {
-      if (
-        tokensLido[0] === tokensCad[0] &&
-        (tokensLido[tokensLido.length - 1] === tokensCad[tokensCad.length - 1] ||
-          tokensLido[1] === tokensCad[1])
-      ) {
-        return f;
+      const primLido = tokensLido[0];
+      const ultLido = tokensLido[tokensLido.length - 1];
+      const primCad = tokensCad[0];
+      const ultCad = tokensCad[tokensCad.length - 1];
+
+      // Primeiro + sobrenome (ou segundo nome) exatos
+      if (primLido === primCad && (ultLido === ultCad || tokensLido[1] === tokensCad[1])) {
+        candidatos.push(f);
+        continue;
+      }
+
+      // Abreviação do sobrenome ("Joao S" -> "Joao Silva") ou do primeiro nome ("J Silva" -> "Joao Silva")
+      const primMatchAbrev =
+        (primLido.length === 1 && primCad.startsWith(primLido) && ultLido.length >= 3 && ultLido === ultCad) ||
+        (primLido.length >= 3 && primLido === primCad && ultLido.length === 1 && ultCad.startsWith(ultLido));
+      if (primMatchAbrev) {
+        candidatos.push(f);
+        continue;
       }
     } else if (tokensLido.length === 1 && tokensLido[0].length >= 4 && tokensCad[0] === tokensLido[0]) {
-      // Caso na escala esteja apenas o primeiro nome (ex: "Juliana") e só exista 1 funcionário com esse primeiro nome
-      const quantosComMesmoPrimeiroNome = listaFuncs.filter(
-        (cand) => normalizarTextoComparacao(cand?.nome || '').split(' ')[0] === tokensLido[0]
-      ).length;
-      if (quantosComMesmoPrimeiroNome === 1) {
-        return f;
+      candidatos.push(f);
+      continue;
+    }
+
+    // Tolerância leve a erro de OCR (1-2 chars em nomes longos com alta similaridade >= 0.85)
+    const maxLen = Math.max(normLido.length, normCad.length);
+    if (normLido.length >= 6 && maxLen >= 6) {
+      const dist = distanciaLevenshtein(normLido, normCad);
+      const sim = 1 - dist / maxLen;
+      if (dist <= 2 && sim >= 0.85) {
+        candidatos.push(f);
       }
     }
   }
 
-  return undefined;
+  const unicos = Array.from(new Set(candidatos));
+  return unicos.length === 1 ? unicos[0] : undefined;
 }
 
 /**
@@ -298,7 +345,7 @@ export interface EscalaOcrRequestPayload {
   imageBase64: string;
   mimeType?: string;
   mesAnoReferencia?: string;
-  motor?: 'deepseek' | 'gemini' | 'openrouter';
+  motor?: 'gemini';
   funcionariosCadastrados?: Array<{
     id: string;
     nome: string;
@@ -306,6 +353,8 @@ export interface EscalaOcrRequestPayload {
     cargo?: string;
     funcao?: string;
     setor?: string;
+    turma?: string;
+    ala?: string;
     turnoPreferencial?: string;
   }>;
 }
@@ -638,7 +687,7 @@ export function normalizarTurnoPreferencialCadastro(turnoRaw?: string, horarioIn
 export function estruturarRespostaEscalaOcr(
   parsed: any,
   payload: EscalaOcrRequestPayload,
-  motorUtilizado = 'Google Gemini 3.8 Flash Vision'
+  motorUtilizado = 'Google Gemini Vision'
 ): any {
   const { funcionariosCadastrados = [], mesAnoReferencia } = payload;
 
@@ -847,6 +896,8 @@ export function estruturarRespostaEscalaOcr(
         cargo: colab.cargo || funcaoColab || 'Frentista',
         funcao: funcaoColab,
         setor: setorColab,
+        turma: colab.turma || undefined,
+        ala: colab.ala || undefined,
         turnoPreferencial: normalizarTurnoPreferencialCadastro(
           classifPadraoColab.turno,
           classifPadraoColab.horarioInicio
@@ -1118,12 +1169,12 @@ export function estruturarRespostaEscalaOcr(
 }
 
 /**
- * Cliente resiliente multi-ambiente para OCR de Escalas via OpenRouter API
+ * Cliente resiliente para OCR de Escalas via Google Gemini Vision
  */
 export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayload): Promise<any> {
   let optimizedPayload = { ...payload };
   if (typeof window !== 'undefined' && payload.imageBase64) {
-    const compressed = await comprimirImagemClienteParaOCR(payload.imageBase64, 1600);
+    const compressed = await comprimirImagemClienteParaOCR(payload.imageBase64, 2048);
     optimizedPayload = {
       ...payload,
       imageBase64: compressed.dataUrl,
@@ -1133,17 +1184,12 @@ export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayloa
 
   let ultimoErro = '';
 
-  const endpoints =
-    payload.motor === 'deepseek'
-      ? ['/api/deepseek/analyze-schedule', '/api/gemini/escala-ocr', '/api/analyze-schedule-image']
-      : payload.motor === 'openrouter'
-      ? ['/api/analyze-schedule-image', '/api/gemini/escala-ocr']
-      : ['/api/gemini/escala-ocr', '/api/analyze-schedule-image'];
+  const endpoints = ['/api/gemini/escala-ocr', '/api/analyze-schedule-image'];
 
   for (const endpoint of endpoints) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45000);
+      const timer = setTimeout(() => controller.abort(), 60000);
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1152,8 +1198,9 @@ export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayloa
           imageBase64: optimizedPayload.imageBase64,
           mimeType: optimizedPayload.mimeType || 'image/jpeg',
           mesAnoReferencia: optimizedPayload.mesAnoReferencia,
-          engine: payload.motor || 'gemini',
-          provider: payload.motor || 'gemini',
+          funcionariosCadastrados: optimizedPayload.funcionariosCadastrados,
+          engine: 'gemini',
+          provider: 'gemini',
         }),
         signal: controller.signal,
       });
@@ -1171,13 +1218,13 @@ export async function requisitarLeituraEscalaOCR(payload: EscalaOcrRequestPayloa
             structured = estruturarRespostaEscalaOcr(
               rawResult,
               payload,
-              data.motorUtilizado || 'OpenRouter API'
+              data.motorUtilizado || 'Google Gemini Vision'
             );
           }
           structured.rawJson = data.raw || data.data || data;
           structured.cells = data.cells || rawResult.cells || [];
           structured.motorUtilizado =
-            data.motorUtilizado || structured.motorUtilizado || 'OpenRouter API';
+            data.motorUtilizado || structured.motorUtilizado || 'Google Gemini Vision';
           return structured;
         }
       } else {

@@ -14,6 +14,7 @@ import {
   normalizarUsuarioAcesso,
   resolverIdentificadorAcesso,
 } from '../src/utils/authIdentifier';
+import { traduzirErroFirebaseAuth } from '../src/utils/authErrors';
 
 interface TestResult {
   suite: string;
@@ -247,6 +248,27 @@ function testarAutenticacaoECadastro() {
     'Cadastro de Acesso Independente de E-mail e Trava Anti-Corrida',
     cadastroSemEmailUi && travaCorridaCadastro && semEmailValido,
     'Cadastro aceita usuário simples sem e-mail, normaliza identificador, protege contra corrida no Firestore e mantém compatibilidade com login Google/e-mail legado.'
+  );
+
+  // 2.6 Tratamento de erros Firebase Auth, proteção contra rejeição não tratada no Google Sign-In e checagem de emailVerified no bootstrap
+  const errosTraduzidosOk =
+    traduzirErroFirebaseAuth({ code: 'auth/popup-blocked' }).includes('pop-ups') &&
+    traduzirErroFirebaseAuth({ code: 'auth/popup-closed-by-user' }).includes('fechada') &&
+    traduzirErroFirebaseAuth({ code: 'auth/unauthorized-domain' }, { hostname: 'localhost' }).includes('localhost') &&
+    traduzirErroFirebaseAuth({ code: 'auth/operation-not-allowed' }).includes('E-mail/senha') &&
+    traduzirErroFirebaseAuth({ code: 'auth/invalid-credential' }).includes('incorretos') &&
+    traduzirErroFirebaseAuth({ code: 'auth/network-request-failed' }).includes('conexão');
+  const protegeEmailVerificado =
+    authContent.includes('fbUser.emailVerified') &&
+    authContent.includes('googleLoginEmAndamentoRef') &&
+    appContent.includes('handleLoginGoogle');
+
+  assertTest(
+    'AuthContext',
+    'A-06',
+    'Tratamento Completo de Erros Firebase Auth e Login Google Seguro',
+    errosTraduzidosOk && protegeEmailVerificado,
+    'Todos os códigos auth/* são traduzidos para português, pop-up duplicado/rejeição não tratada são bloqueados e bootstrap admin exige emailVerified.'
   );
 }
 

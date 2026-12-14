@@ -9,11 +9,13 @@ import {
   deleteUser,
   signOut as fbSignOut,
 } from 'firebase/auth';
-import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, setDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../config/firebase';
 import { UserProfile, UserRole } from '../types';
 import { isUsuarioGestorPosto } from '../utils/postoConfigValidation';
 import { resolverIdentificadorAcesso } from '../utils/authIdentifier';
+import { traduzirErroFirebaseAuth } from '../utils/authErrors';
+import { isFirestorePermissionDenied } from '../repositories/firestoreRepository';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'ubirajaraaux@gmail.com';
 
@@ -41,6 +43,7 @@ interface AuthContextType {
   userProfile: UserProfile | null;
   loading: boolean;
   authError: string | null;
+  clearAuthError: () => void;
   usuariosCadastrados: ContaCadastradaLocal[];
   signInWithGoogle: () => Promise<void>;
   signInWithCredentials: (identificador: string, senha: string) => Promise<void>;
@@ -52,6 +55,22 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+async function lerPerfilComRetry(fbUser: FirebaseUser) {
+  const userDocRef = doc(db, 'usuarios', fbUser.uid);
+  try {
+    return { userDocRef, snap: await getDoc(userDocRef) };
+  } catch (err) {
+    if (isFirestorePermissionDenied(err)) {
+      // Garante propagação do token recém-emitido antes de concluir erro de permissão
+      await fbUser.getIdToken(true).catch(() => {});
+      return { userDocRef, snap: await getDoc(userDocRef) };
+    }
+    // Nova tentativa curta para falhas transitórias de rede logo após login
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return { userDocRef, snap: await getDoc(userDocRef) };
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -62,6 +81,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Evita corrida entre createUserWithEmailAndPassword e onAuthStateChanged antes do setDoc finalizar
   const cadastroEmAndamentoRef = useRef<boolean>(false);
+  // Evita disparos duplicados do pop-up Google (auth/cancelled-popup-request)
+  const googleLoginEmAndamentoRef = useRef<boolean>(false);
+
+  const clearAuthError = () => setAuthError(null);
 
   // Sincronização em tempo real da equipe do posto (somente com perfil ativo e autenticado)
   useEffect(() => {
@@ -70,8 +93,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    const qUsuarios = query(collection(db, 'usuarios'), limit(200));
     const unsubUsuarios = onSnapshot(
-      collection(db, 'usuarios'),
+      qUsuarios,
       (snap) => {
         const lista: ContaCadastradaLocal[] = snap.docs
           .map((d) => {
@@ -114,12 +138,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setCurrentUser(fbUser);
-      setAuthError(null);
 
       if (fbUser) {
         try {
-          const userDocRef = doc(db, 'usuarios', fbUser.uid);
-          const snap = await getDoc(userDocRef);
+          const { userDocRef, snap } = await lerPerfilComRetry(fbUser);
 
           if (snap.exists()) {
             const data = snap.data() as UserProfile;
@@ -142,13 +164,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return;
             }
 
-            // Administrador bootstrap pré-autorizado via Google Sign-In
-            if (fbUser.email && fbUser.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+            const isBootstrapEmail =
+              Boolean(fbUser.email) &&
+              fbUser.email!.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+            // Administrador bootstrap pré-autorizado exige e-mail verificado (regra isBootstrapAdminEmail no Firestore)
+            if (isBootstrapEmail && fbUser.emailVerified) {
               const agora = new Date().toISOString();
               const adminPerfil: UserProfile = {
                 uid: fbUser.uid,
                 nome: fbUser.displayName || 'Administrador Geral',
-                email: fbUser.email.toLowerCase(),
+                email: fbUser.email!.toLowerCase(),
                 role: 'GERENTE',
                 postoId: 'posto-matriz-01',
                 ativo: true,
@@ -160,6 +186,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUserProfile(adminPerfil);
               setPostoId(adminPerfil.postoId);
               setAuthError(null);
+            } else if (isBootstrapEmail && !fbUser.emailVerified) {
+              setUserProfile(null);
+              setAuthError(
+                'Para ativar o acesso de Administrador Geral com este e-mail, entre usando o botão "Entrar com Conta Google" (e-mail verificado).'
+              );
             } else {
               console.warn(`[Segurança] Usuário ${fbUser.uid} sem perfil em /usuarios.`);
               setUserProfile(null);
@@ -170,12 +201,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error('[Segurança] Falha de leitura do perfil no Firestore:', err);
           if (!cadastroEmAndamentoRef.current) {
             setUserProfile(null);
-            setAuthError('Falha ao validar seu perfil de acesso na nuvem. Verifique a conexão com o servidor.');
+            if (isFirestorePermissionDenied(err)) {
+              setAuthError(
+                'Acesso bloqueado pelas regras de segurança do Firestore ao validar seu perfil. Confirme que as regras estão atualizadas ou entre com a conta autorizada.'
+              );
+            } else {
+              setAuthError(
+                'Falha ao validar seu perfil de acesso na nuvem. Verifique a conexão com a internet e tente novamente.'
+              );
+            }
           }
         }
       } else {
         setUserProfile(null);
-        setAuthError(null);
       }
       setLoading(false);
     });
@@ -184,13 +222,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signInWithGoogle = async () => {
+    if (googleLoginEmAndamentoRef.current) return;
+    googleLoginEmAndamentoRef.current = true;
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
-    } catch (err: any) {
-      console.error('Erro no login Google:', err);
-      setAuthError(err?.message || 'Falha na autenticação via Google.');
-      throw err;
+    } catch (err: unknown) {
+      const mensagem = traduzirErroFirebaseAuth(err, { modo: 'GOOGLE' });
+      console.warn('Erro no login Google:', err);
+      setAuthError(mensagem);
+      throw new Error(mensagem);
+    } finally {
+      googleLoginEmAndamentoRef.current = false;
     }
   };
 
@@ -213,40 +256,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const identificadorResolvido = resolverIdentificadorAcesso(identificadorBruto);
 
+    if (
+      identificadorResolvido.usaEmailProprio &&
+      identificadorResolvido.authEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+    ) {
+      throw new Error(
+        'O e-mail de Administrador Geral utiliza autenticação verificada. Acesse a aba "Entrar" e clique em "Entrar com Conta Google".'
+      );
+    }
+
     if (!senha || senha.length < 6) {
       throw new Error('A senha de acesso deve ter pelo menos 6 caracteres.');
     }
 
-    const roleDefinida: UserRole =
-      identificadorResolvido.usaEmailProprio &&
-      identificadorResolvido.authEmail === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-        ? 'GERENTE'
-        : 'OPERADOR';
+    const roleDefinida: UserRole = 'OPERADOR';
 
     cadastroEmAndamentoRef.current = true;
     try {
       let cred;
       try {
         cred = await createUserWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha);
-      } catch (err: any) {
-        const code = err?.code;
-        if (code === 'auth/email-already-in-use') {
-          throw new Error(
-            identificadorResolvido.usaEmailProprio
-              ? 'Este e-mail já possui cadastro. Acesse a aba "Entrar" com suas credenciais.'
-              : `O usuário "${identificadorResolvido.usuario}" já está em uso. Escolha outro usuário ou acesse a aba "Entrar".`
-          );
-        } else if (code === 'auth/weak-password') {
-          throw new Error('Senha muito fraca. Utilize pelo menos 6 caracteres com números ou letras.');
-        } else if (code === 'auth/invalid-email') {
-          throw new Error('Usuário de acesso em formato inválido. Use letras, números, ponto ou traço.');
-        } else if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
-          throw new Error(
-            'O provedor de acesso por usuário/senha ainda não foi habilitado no Firebase Authentication deste projeto. Ative "E-mail/senha" no Console do Firebase ou entre com Conta Google.'
-          );
-        } else {
-          throw new Error(err?.message || 'Falha ao cadastrar acesso no Firebase Authentication.');
-        }
+      } catch (err: unknown) {
+        throw new Error(
+          traduzirErroFirebaseAuth(err, {
+            modo: 'CADASTRO',
+            usuario: identificadorResolvido.usuario,
+            usaEmailProprio: identificadorResolvido.usaEmailProprio,
+          })
+        );
       }
 
       const fbUser = cred.user;
@@ -255,6 +292,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         // Atualização de displayName é secundária; não bloqueia o cadastro
       }
+
+      // Garante que o token recém-emitido esteja ativo antes da escrita no Firestore
+      await fbUser.getIdToken(true).catch(() => {});
 
       const agora = new Date().toISOString();
       const novoPerfil: UserProfile = {
@@ -279,7 +319,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await fbSignOut(auth).catch(() => {});
         }
         throw new Error(
-          firestoreErr instanceof Error
+          isFirestorePermissionDenied(firestoreErr)
+            ? 'Não foi possível salvar seu perfil no servidor por restrição de permissão. Tente novamente ou contate o gestor.'
+            : firestoreErr instanceof Error
             ? `Não foi possível salvar seu perfil no servidor (${firestoreErr.message}). Tente novamente.`
             : 'Não foi possível salvar seu perfil no servidor. Tente novamente.'
         );
@@ -307,23 +349,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       await signInWithEmailAndPassword(auth, identificadorResolvido.authEmail, senha);
-    } catch (err: any) {
-      const code = err?.code;
-      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
-        throw new Error('Usuário/e-mail ou senha incorretos.');
-      } else if (code === 'auth/wrong-password') {
-        throw new Error('Senha incorreta.');
-      } else if (code === 'auth/invalid-email') {
-        throw new Error('Usuário ou e-mail em formato inválido.');
-      } else if (code === 'auth/too-many-requests') {
-        throw new Error('Muitas tentativas sem sucesso. Aguarde alguns instantes e tente novamente.');
-      } else if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
-        throw new Error(
-          'O provedor de acesso por usuário/senha ainda não foi habilitado no Firebase Authentication deste projeto. Ative "E-mail/senha" no Console do Firebase ou entre com Conta Google.'
-        );
-      } else {
-        throw new Error(err?.message || 'Falha na autenticação. Verifique suas credenciais.');
-      }
+    } catch (err: unknown) {
+      throw new Error(
+        traduzirErroFirebaseAuth(err, {
+          modo: 'LOGIN',
+          usuario: identificadorResolvido.usuario,
+          usaEmailProprio: identificadorResolvido.usaEmailProprio,
+        })
+      );
     }
   };
 
@@ -349,6 +382,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userProfile,
         loading,
         authError,
+        clearAuthError,
         usuariosCadastrados: contasNuvem,
         signInWithGoogle,
         signInWithCredentials,

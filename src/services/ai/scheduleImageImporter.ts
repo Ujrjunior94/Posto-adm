@@ -1,5 +1,4 @@
-import { AIProvider, openRouterProvider } from './aiProvider';
-import { defaultDeepSeekProvider } from './deepseekProvider';
+import { AIProvider } from './aiProvider';
 import { defaultGeminiVisionProvider } from './geminiVisionProvider';
 import {
   processarLeituraBrutaParaValidacao,
@@ -11,13 +10,13 @@ import { Funcionario } from '../../types';
 
 export interface ScheduleProcessOptions {
   mimeType?: string;
-  motor?: 'deepseek' | 'openrouter' | 'gemini';
+  motor?: 'gemini';
   provider?: AIProvider;
   signal?: AbortSignal;
 }
 
 /**
- * ScheduleImageImporter — Atua como ponte entre o provedor de IA (Gemini Vision / DeepSeek / OpenRouter)
+ * ScheduleImageImporter — Atua como ponte entre o provedor Gemini Vision
  * e o motor determinístico de validação de negócios do Posto ADM.
  */
 export class ScheduleImageImporter {
@@ -36,22 +35,30 @@ export class ScheduleImageImporter {
     options?: ScheduleProcessOptions
   ): Promise<ResultadoImportacaoEscala> {
     const mesAnoStr = `${year}-${String(month).padStart(2, '0')}`;
+    const activeProvider = options?.provider || this.defaultProvider;
 
-    // Escolhe o provedor baseado na opção informada (priorizando Gemini Vision server-side)
-    let activeProvider = options?.provider || this.defaultProvider;
-    if (options?.motor === 'gemini') {
-      activeProvider = defaultGeminiVisionProvider;
-    } else if (options?.motor === 'deepseek') {
-      activeProvider = defaultDeepSeekProvider;
-    } else if (options?.motor === 'openrouter') {
-      activeProvider = openRouterProvider;
-    }
+    // 1. Chama o Gemini Vision para extração óptica e estruturação bruta
+    const funcionariosHints = Array.isArray(employees)
+      ? employees
+          .filter((e) => e && e.status !== 'INATIVO' && e.nome)
+          .slice(0, 60)
+          .map((e) => ({
+            id: e.id,
+            nome: e.nome,
+            cargo: e.cargo,
+            funcao: e.funcao,
+            setor: e.setor,
+            turma: e.turma,
+            ala: e.ala,
+            turnoPreferencial: e.turnoPreferencial,
+          }))
+      : [];
 
-    // 1. Chama a camada de IA para extração óptica e estruturação bruta
     const aiResponse = await activeProvider.analyzeScheduleImage(imageBase64, {
       mimeType: options?.mimeType || 'image/jpeg',
       mesAnoReferencia: mesAnoStr,
       signal: options?.signal,
+      funcionariosCadastrados: funcionariosHints,
     });
 
     if (!aiResponse || !aiResponse.success) {
@@ -71,7 +78,7 @@ export class ScheduleImageImporter {
     );
 
     resultadoValidado.motorUtilizado =
-      aiResponse.motorUtilizado || rawData?.motorUtilizado || 'Gemini Vision';
+      aiResponse.motorUtilizado || rawData?.motorUtilizado || 'Google Gemini Vision';
 
     return resultadoValidado;
   }

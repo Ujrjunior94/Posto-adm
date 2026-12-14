@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { testConnection } from '../repositories/firestoreRepository';
-import { db } from '../config/firebase';
+import { auth, db } from '../config/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 
 export type SyncState = 'NUVEM 24H ATIVA' | 'SINCRONIZANDO NUVEM...' | 'OFFLINE (CACHE NUVEM)' | 'ERRO DE REDE';
@@ -137,6 +138,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const processarFilaSincronizacao = async () => {
     if (isSyncingRef.current) return;
     if (queueRef.current.length === 0) return;
+    if (!auth.currentUser) return;
 
     isSyncingRef.current = true;
     setSyncState('SINCRONIZANDO NUVEM...');
@@ -239,10 +241,16 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     verificarConexaoNuvem();
 
-    // Sincroniza fila pendente ao iniciar se houver conexão
-    if (queueRef.current.length > 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+    // Sincroniza fila pendente ao iniciar apenas se já houver sessão autenticada
+    if (auth.currentUser && queueRef.current.length > 0 && typeof navigator !== 'undefined' && navigator.onLine) {
       processarFilaSincronizacao();
     }
+
+    const unsubAuthSync = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser && queueRef.current.length > 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+        processarFilaSincronizacao();
+      }
+    });
 
     // Heartbeat contínuo 24h na nuvem a cada 30 segundos
     const timer = setInterval(verificarConexaoNuvem, 30000);
@@ -268,6 +276,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return () => {
+      unsubAuthSync();
       clearInterval(timer);
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleOnline);

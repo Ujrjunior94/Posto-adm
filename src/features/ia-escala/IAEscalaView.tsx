@@ -6,11 +6,21 @@ import {
   EscalaImportada,
   ConflitoEscalaDetectado,
   StatusConferenciaEscala,
+  AlaTrabalho,
+  TurmaEscala,
 } from '../../types';
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
 import { PainelConferenciaEscalaOCR, ItemConferenciaOCR } from './PainelConferenciaEscalaOCR';
-import { requisitarLeituraEscalaOCR } from '../../services/geminiOcrService';
+import {
+  conciliarFuncionarioPorNome,
+  normalizarTextoComparacao,
+  requisitarLeituraEscalaOCR,
+} from '../../services/geminiOcrService';
+import {
+  formatarNomeTitleCase,
+  inferirTurnoPreferencialPorRegistro,
+} from '../planner/cadastroFuncionariosEscalaService';
 import {
   Sparkles,
   Camera,
@@ -63,6 +73,8 @@ export interface ColaboradorReconhecido {
     funcao?: string;
     setor?: string;
     turnoPreferencial?: string;
+    turma?: TurmaEscala | '';
+    ala?: AlaTrabalho | '';
     cpf?: string;
   };
   cadastradoAgora?: boolean;
@@ -460,10 +472,12 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
   const [mensagemStatus, setMensagemStatus] = useState('');
   const [erroProcessamento, setErroProcessamento] = useState('');
   const [salvandoNoPlanner, setSalvandoNoPlanner] = useState(false);
+  const [cadastrandoLote, setCadastrandoLote] = useState(false);
+  const [erroCadastroColab, setErroCadastroColab] = useState('');
   const [sucessoSalvo, setSucessoSalvo] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [motorIA, setMotorIA] = useState<'deepseek' | 'openrouter' | 'gemini'>('deepseek');
-  const [motorUtilizadoResposta, setMotorUtilizadoResposta] = useState<string>('DeepSeek AI');
+  const [motorIA] = useState<'gemini'>('gemini');
+  const [motorUtilizadoResposta, setMotorUtilizadoResposta] = useState<string>('Google Gemini Vision');
 
   // Timer para feedback em tempo real durante processamento do endpoint /api/analyze-schedule-image
   useEffect(() => {
@@ -728,17 +742,13 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     setSucessoSalvo(false);
   };
 
-  // Processamento com a IA através do endpoint /api/analyze-schedule-image com OpenRouter multimodal
+  // Processamento com Google Gemini Vision através do endpoint /api/gemini/escala-ocr
   const handleProcessarComIA = async () => {
     const baseImg = imagemPreview || imagemOriginal;
     if (!baseImg) return;
 
     setProcessando(true);
-    setMensagemStatus(
-      motorIA === 'deepseek'
-        ? '1/3 Reconhecendo escala com DeepSeek AI (extração estruturada e raciocínio de turnos)...'
-        : '1/3 Enviando imagem Base64 para o endpoint /api/analyze-schedule-image...'
-    );
+    setMensagemStatus('1/3 Enviando foto da escala para leitura via Google Gemini Vision...');
     setErroProcessamento('');
     setSucessoSalvo(false);
     setMotorUtilizadoResposta('');
@@ -760,6 +770,9 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
           cargo: f.cargo,
           funcao: f.funcao,
           setor: f.setor,
+          turma: f.turma,
+          ala: f.ala,
+          turnoPreferencial: f.turnoPreferencial,
         })),
       });
 
@@ -773,6 +786,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
 
       setMensagemStatus('2/3 JSON bruto recebido! Conciliando turnos oficiais (T1, T2, Horista, ADM, Folga, Férias)...');
       setTituloDocumento(String(data.tituloEscala || 'Escala Operacional de Trabalho').trim());
+      setErroCadastroColab('');
 
       setDiagnostico({
         tipoDocumentoIdentificado: data.tipoDocumentoIdentificado || 'Quadro / Planilha de Escala Operacional',
@@ -785,63 +799,121 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
         conflitosDetectados: data.conflitosDetectados || [],
       });
 
-      // Processar colaboradores identificados preservando exatamente os nomes e funções lidos na imagem
-      const detectados: ColaboradorReconhecido[] = (data.colaboradoresIdentificados || []).map(
-        (colab: any) => {
-          const nomeOrig = String(colab.nomeOriginal || '').trim() || 'não identificado';
-          const nomeOrigLower = nomeOrig.toLowerCase();
+      const rawItens: any[] = Array.isArray(data.itensEscala) ? data.itensEscala : [];
+      const rawColabsBase: any[] = Array.isArray(data.colaboradoresIdentificados)
+        ? [...data.colaboradoresIdentificados]
+        : [];
 
-          const match = funcionarios.find((f) => {
-            if (!f || !f.nome) return false;
-            const fNomeLower = f.nome.toLowerCase().trim();
-            if (colab.funcionarioId && f.id === colab.funcionarioId) return true;
-            if (fNomeLower === nomeOrigLower) return true;
-            if (nomeOrigLower !== 'não identificado' && nomeOrigLower.length >= 3) {
-              if (fNomeLower.includes(nomeOrigLower) || nomeOrigLower.includes(fNomeLower)) return true;
-            }
-            return false;
-          });
-
-          if (match) {
-            return {
-              nomeOriginal: nomeOrig,
-              jaCadastrado: true,
-              funcionarioId: match.id,
-              confianca: colab.confianca || 'ALTA',
-              motivoCorrespondencia: colab.motivoCorrespondencia || `Vinculado ao cadastro: ${match.nome}`,
-            };
-          } else {
-            return {
-              nomeOriginal: nomeOrig,
-              jaCadastrado: false,
-              funcionarioId: undefined,
-              confianca: colab.confianca || 'MEDIA',
-              motivoCorrespondencia: colab.motivoCorrespondencia || 'Extraído fielmente da imagem da escala',
-              sugestaoCadastroPrevio: {
-                nome: colab.sugestaoCadastroPrevio?.nome || nomeOrig,
-                cargo: colab.sugestaoCadastroPrevio?.cargo || colab.cargo || 'Frentista',
-                funcao: colab.sugestaoCadastroPrevio?.funcao || colab.funcao || 'Frentista',
-                setor: colab.sugestaoCadastroPrevio?.setor || colab.setor || 'Pista',
-                turnoPreferencial:
-                  colab.sugestaoCadastroPrevio?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
-                cpf: `000.${Math.floor(100 + Math.random() * 900)}.${Math.floor(100 + Math.random() * 900)}-00`,
-              },
-            };
-          }
-        }
+      // Garante que qualquer colaborador presente na grade também apareça na lista de reconhecimento
+      const chavesColabs = new Set(
+        rawColabsBase.map((c) => normalizarTextoComparacao(String(c?.nomeOriginal || '')))
       );
+      for (const it of rawItens) {
+        const nomeIt = String(it?.funcionarioNome || '').trim();
+        const normIt = normalizarTextoComparacao(nomeIt);
+        if (normIt && normIt !== 'nao identificado' && !chavesColabs.has(normIt)) {
+          chavesColabs.add(normIt);
+          rawColabsBase.push({
+            nomeOriginal: nomeIt,
+            funcionarioId: it?.funcionarioId,
+            cargo: it?.funcao,
+            setor: it?.setor,
+          });
+        }
+      }
+
+      // Processar colaboradores identificados preservando exatamente os nomes e funções lidos na imagem
+      const detectados: ColaboradorReconhecido[] = rawColabsBase.map((colab: any) => {
+        const nomeOrig = String(colab.nomeOriginal || '').trim() || 'não identificado';
+        const normOrig = normalizarTextoComparacao(nomeOrig);
+        const matchConciliado = conciliarFuncionarioPorNome(nomeOrig, colab.funcionarioId, funcionarios);
+        const match = matchConciliado
+          ? funcionarios.find((f) => f.id === matchConciliado.id)
+          : undefined;
+
+        if (match) {
+          return {
+            nomeOriginal: nomeOrig,
+            jaCadastrado: true,
+            funcionarioId: match.id,
+            confianca: colab.confianca || 'ALTA',
+            motivoCorrespondencia: colab.motivoCorrespondencia || `Vinculado ao cadastro: ${match.nome}`,
+          };
+        }
+
+        const itensColab = rawItens.filter(
+          (it) => normalizarTextoComparacao(String(it?.funcionarioNome || '')) === normOrig
+        );
+        const itemTrabalho = itensColab.find(
+          (it) =>
+            String(it?.status || '').toUpperCase() !== 'FOLGA' &&
+            it?.horarioInicio &&
+            it?.horarioInicio !== '00:00'
+        );
+        const turnoInferido = itemTrabalho
+          ? inferirTurnoPreferencialPorRegistro(
+              String(itemTrabalho.horarioInicio || ''),
+              String(itemTrabalho.horarioFim || ''),
+              String(itemTrabalho.turno || '')
+            )
+          : colab.sugestaoCadastroPrevio?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+
+        const cargoInferido =
+          colab.sugestaoCadastroPrevio?.cargo ||
+          colab.cargo ||
+          String(itemTrabalho?.funcao || '').trim() ||
+          'Frentista';
+        const setorInferido =
+          colab.sugestaoCadastroPrevio?.setor ||
+          colab.setor ||
+          String(itemTrabalho?.setor || '').trim() ||
+          (cargoInferido.toLowerCase().includes('caixa') ? 'Caixa' : 'Pista');
+
+        const turmaColab: TurmaEscala | '' =
+          colab.sugestaoCadastroPrevio?.turma === 'IMPAR' || colab.sugestaoCadastroPrevio?.turma === 'PAR'
+            ? colab.sugestaoCadastroPrevio.turma
+            : itemTrabalho?.turma === 'IMPAR' || itemTrabalho?.turma === 'PAR'
+            ? itemTrabalho.turma
+            : '';
+        const alaColab: AlaTrabalho | '' =
+          colab.sugestaoCadastroPrevio?.ala === 'GASOLINA' || colab.sugestaoCadastroPrevio?.ala === 'DIESEL'
+            ? colab.sugestaoCadastroPrevio.ala
+            : itemTrabalho?.ala === 'GASOLINA' || itemTrabalho?.ala === 'DIESEL'
+            ? itemTrabalho.ala
+            : '';
+
+        return {
+          nomeOriginal: nomeOrig,
+          jaCadastrado: false,
+          funcionarioId: undefined,
+          confianca: colab.confianca || 'MEDIA',
+          motivoCorrespondencia: colab.motivoCorrespondencia || 'Extraído fielmente da imagem da escala',
+          sugestaoCadastroPrevio: {
+            nome: colab.sugestaoCadastroPrevio?.nome || formatarNomeTitleCase(nomeOrig),
+            cargo: cargoInferido,
+            funcao: colab.sugestaoCadastroPrevio?.funcao || colab.funcao || cargoInferido,
+            setor: setorInferido,
+            turnoPreferencial: turnoInferido,
+            turma: turmaColab,
+            ala: alaColab,
+            cpf: colab.sugestaoCadastroPrevio?.cpf || '',
+          },
+        };
+      });
 
       setColaboradoresDetectados(detectados);
 
       // Processar todos os registros diários preservando 100% da fidelidade de horários, turnos, setores, funções e status
-      const itens: ItemEscalaExtraido[] = (data.itensEscala || []).map((item: any, idx: number) => {
+      const itens: ItemEscalaExtraido[] = rawItens.map((item: any, idx: number) => {
         const nomeFunc = String(item.funcionarioNome || 'não identificado').trim();
+        const normNomeFunc = normalizarTextoComparacao(nomeFunc);
         const colab = detectados.find(
-          (c) => c.nomeOriginal.toLowerCase().trim() === nomeFunc.toLowerCase()
+          (c) => normalizarTextoComparacao(c.nomeOriginal) === normNomeFunc
         );
-        const funcMatch = funcionarios.find(
-          (f) => f.id === item.funcionarioId || f.nome.toLowerCase().trim() === nomeFunc.toLowerCase()
-        );
+        const funcConciliado = conciliarFuncionarioPorNome(nomeFunc, item.funcionarioId, funcionarios);
+        const funcMatch = funcConciliado
+          ? funcionarios.find((f) => f.id === funcConciliado.id)
+          : undefined;
 
         const stUpper = String(item.status || '').toUpperCase().trim();
         const turnoRaw = String(item.turno || '').trim();
@@ -940,7 +1012,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       const rotuloMotor =
         data.motorUtilizado ||
         motorUtilizadoResposta ||
-        'Google Gemini 3.8 Flash Vision';
+        'Google Gemini Vision';
       setMensagemStatus(
         `3/3 Leitura concluída via ${rotuloMotor}! ${detectados.length} funcionário(s) e ${itens.length} registro(s) extraídos com fidelidade para o Planner.`
       );
@@ -1075,57 +1147,131 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     );
   };
 
+  const handleAtualizarSugestaoCadastro = (
+    index: number,
+    patch: Partial<NonNullable<ColaboradorReconhecido['sugestaoCadastroPrevio']>>
+  ) => {
+    setErroCadastroColab('');
+    setColaboradoresDetectados((prev) =>
+      prev.map((c, idx) => {
+        if (idx !== index) return c;
+        const base = c.sugestaoCadastroPrevio || {
+          nome: formatarNomeTitleCase(c.nomeOriginal),
+          cargo: 'Frentista',
+          funcao: 'Frentista',
+          setor: 'Pista',
+          turnoPreferencial: 'Turno 1 - Manhã (06h - 14h)',
+          turma: '' as const,
+          ala: '' as const,
+          cpf: '',
+        };
+        return {
+          ...c,
+          sugestaoCadastroPrevio: {
+            ...base,
+            ...patch,
+          },
+        };
+      })
+    );
+  };
+
   // Cadastro prévio individual
   const handleCadastrarPrevioIndividual = async (colab: ColaboradorReconhecido, index: number) => {
     if (!colab.sugestaoCadastroPrevio) return;
+    setErroCadastroColab('');
+    const sug = colab.sugestaoCadastroPrevio;
+    const nomeFinal = String(sug.nome || colab.nomeOriginal).trim().replace(/\s+/g, ' ');
+    if (nomeFinal.length < 2) {
+      setErroCadastroColab('Informe um nome válido (mínimo 2 caracteres) antes de cadastrar.');
+      return;
+    }
 
-    const id = `func-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    // Evita duplicação caso o funcionário já exista com o mesmo nome normalizado
+    const existente = funcionarios.find(
+      (f) => normalizarTextoComparacao(f.nome) === normalizarTextoComparacao(nomeFinal)
+    );
+    if (existente) {
+      handleVincularColaboradorManual(index, existente.id);
+      return;
+    }
+
+    const id = `func-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+    const cargoFinal = String(sug.cargo || 'Frentista').trim() || 'Frentista';
+    const setorFinal = String(sug.setor || 'Pista').trim() || 'Pista';
+    const agoraIso = new Date().toISOString();
+
     const novoFuncionario: Funcionario = {
       id,
       postoId,
-      nome: colab.sugestaoCadastroPrevio.nome,
-      cpf: colab.sugestaoCadastroPrevio.cpf || '000.000.000-00',
+      nome: nomeFinal,
+      cpf: String(sug.cpf || '').trim() || '—',
       matricula: `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
-      telefone: '(11) 98765-4321',
-      cargo: colab.sugestaoCadastroPrevio.cargo,
-      funcao: colab.sugestaoCadastroPrevio.funcao || 'Operacional de Pista',
-      turnoPreferencial: colab.sugestaoCadastroPrevio.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
-      dataAdmissao: new Date().toISOString().slice(0, 10),
+      telefone: '—',
+      cargo: cargoFinal,
+      funcao: String(sug.funcao || cargoFinal).trim() || cargoFinal,
+      setor: setorFinal,
+      ...(sug.ala ? { ala: sug.ala } : {}),
+      ...(sug.turma ? { turma: sug.turma } : {}),
+      turnoPreferencial: sug.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+      dataAdmissao: agoraIso.slice(0, 10),
       status: 'ATIVO',
-      observacoes: 'Cadastrado previamente via Reconhecimento de Imagem de Escala',
-      criadoEm: new Date().toISOString(),
-      atualizadoEm: new Date().toISOString(),
+      observacoes: 'Cadastrado via Reconhecimento de Escala por Foto',
+      criadoEm: agoraIso,
+      atualizadoEm: agoraIso,
     };
 
-    await repoFuncionarios.save(postoId, novoFuncionario);
-    await registrarAuditoria(
-      postoId,
-      userProfile?.uid || 'anon',
-      userProfile?.nome || 'Operador',
-      'FUNCIONARIOS',
-      'Funcionario',
-      id,
-      'CREATE',
-      null,
-      novoFuncionario as unknown as Record<string, unknown>
-    );
+    try {
+      await repoFuncionarios.save(postoId, novoFuncionario);
+      try {
+        await registrarAuditoria(
+          postoId,
+          userProfile?.uid || 'anon',
+          userProfile?.nome || 'Operador',
+          'FUNCIONARIOS',
+          'Funcionario',
+          id,
+          'CREATE',
+          null,
+          novoFuncionario as unknown as Record<string, unknown>
+        );
+      } catch (auditErr) {
+        console.warn('[Auditoria] Falha não bloqueante ao auditar cadastro:', auditErr);
+      }
 
-    const novosDetectados = [...colaboradoresDetectados];
-    novosDetectados[index] = {
-      ...colab,
-      jaCadastrado: true,
-      cadastradoAgora: true,
-      funcionarioId: id,
-    };
-    setColaboradoresDetectados(novosDetectados);
+      setColaboradoresDetectados((prev) =>
+        prev.map((c, idx) =>
+          idx === index
+            ? {
+                ...c,
+                jaCadastrado: true,
+                cadastradoAgora: true,
+                funcionarioId: id,
+                motivoCorrespondencia: `Cadastrado agora como ${nomeFinal}`,
+              }
+            : c
+        )
+      );
 
-    setItensEscala((prev) =>
-      prev.map((item) =>
-        item.funcionarioNome === colab.nomeOriginal ? { ...item, funcionarioId: id } : item
-      )
-    );
+      setItensEscala((prev) =>
+        prev.map((item) =>
+          normalizarTextoComparacao(item.funcionarioNome) ===
+          normalizarTextoComparacao(colab.nomeOriginal)
+            ? {
+                ...item,
+                funcionarioId: id,
+                funcionarioNome: nomeFinal,
+                setor: setorFinal,
+                funcao: cargoFinal,
+              }
+            : item
+        )
+      );
 
-    onReload();
+      onReload();
+    } catch (err: any) {
+      setErroCadastroColab(err?.message || 'Erro ao salvar cadastro do funcionário.');
+    }
   };
 
   // Vincular manualmente um colaborador detectado na imagem a um funcionário já cadastrado
@@ -1144,7 +1290,12 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       };
       setColaboradoresDetectados(novos);
       setItensEscala((prev) =>
-        prev.map((it) => (it.funcionarioNome === colab.nomeOriginal ? { ...it, funcionarioId: '' } : it))
+        prev.map((it) =>
+          normalizarTextoComparacao(it.funcionarioNome) ===
+          normalizarTextoComparacao(colab.nomeOriginal)
+            ? { ...it, funcionarioId: '' }
+            : it
+        )
       );
       return;
     }
@@ -1163,21 +1314,135 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
 
     setItensEscala((prev) =>
       prev.map((it) =>
-        it.funcionarioNome === colab.nomeOriginal
-          ? { ...it, funcionarioId: funcEscolhido.id }
+        normalizarTextoComparacao(it.funcionarioNome) ===
+        normalizarTextoComparacao(colab.nomeOriginal)
+          ? { ...it, funcionarioId: funcEscolhido.id, funcionarioNome: funcEscolhido.nome }
           : it
       )
     );
   };
 
-  // Cadastrar todos os colaboradores pendentes
+  // Cadastrar todos os colaboradores pendentes em lote
   const handleCadastrarTodosNaoCadastrados = async () => {
     const naoCadastrados = colaboradoresDetectados
       .map((c, i) => ({ colab: c, idx: i }))
       .filter((item) => !item.colab.jaCadastrado);
 
-    for (const item of naoCadastrados) {
-      await handleCadastrarPrevioIndividual(item.colab, item.idx);
+    if (naoCadastrados.length === 0) return;
+
+    setCadastrandoLote(true);
+    setErroCadastroColab('');
+    try {
+      const agoraIso = new Date().toISOString();
+      const existentesPorNorm = new Map<string, Funcionario>();
+      funcionarios.forEach((f) => {
+        const n = normalizarTextoComparacao(f.nome);
+        if (n) existentesPorNorm.set(n, f);
+      });
+
+      const novosParaSalvar: Funcionario[] = [];
+      const vinculosPorIdx = new Map<number, Funcionario>();
+
+      for (const { colab, idx } of naoCadastrados) {
+        const sug = colab.sugestaoCadastroPrevio;
+        const nomeFinal = String(sug?.nome || colab.nomeOriginal).trim().replace(/\s+/g, ' ');
+        if (nomeFinal.length < 2) {
+          setErroCadastroColab('Todos os funcionários selecionados precisam ter nome válido.');
+          return;
+        }
+        const norm = normalizarTextoComparacao(nomeFinal);
+        const jaExistente = existentesPorNorm.get(norm);
+        if (jaExistente) {
+          vinculosPorIdx.set(idx, jaExistente);
+          continue;
+        }
+
+        const cargoFinal = String(sug?.cargo || 'Frentista').trim() || 'Frentista';
+        const setorFinal = String(sug?.setor || 'Pista').trim() || 'Pista';
+        const id = `func-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 899)}`;
+        const novoFunc: Funcionario = {
+          id,
+          postoId,
+          nome: nomeFinal,
+          cpf: String(sug?.cpf || '').trim() || '—',
+          matricula: `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
+          telefone: '—',
+          cargo: cargoFinal,
+          funcao: String(sug?.funcao || cargoFinal).trim() || cargoFinal,
+          setor: setorFinal,
+          ...(sug?.ala ? { ala: sug.ala } : {}),
+          ...(sug?.turma ? { turma: sug.turma } : {}),
+          turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+          dataAdmissao: agoraIso.slice(0, 10),
+          status: 'ATIVO',
+          observacoes: 'Cadastrado em lote via Reconhecimento de Escala por Foto',
+          criadoEm: agoraIso,
+          atualizadoEm: agoraIso,
+        };
+        existentesPorNorm.set(norm, novoFunc);
+        novosParaSalvar.push(novoFunc);
+        vinculosPorIdx.set(idx, novoFunc);
+      }
+
+      if (novosParaSalvar.length > 0) {
+        await repoFuncionarios.saveBatch(postoId, novosParaSalvar);
+        for (const f of novosParaSalvar) {
+          try {
+            await registrarAuditoria(
+              postoId,
+              userProfile?.uid || 'anon',
+              userProfile?.nome || 'Operador',
+              'FUNCIONARIOS',
+              'Funcionario',
+              f.id,
+              'CREATE',
+              null,
+              f as unknown as Record<string, unknown>
+            );
+          } catch (auditErr) {
+            console.warn('[Auditoria] Falha não bloqueante:', auditErr);
+          }
+        }
+      }
+
+      setColaboradoresDetectados((prev) =>
+        prev.map((c, idx) => {
+          const func = vinculosPorIdx.get(idx);
+          if (!func) return c;
+          return {
+            ...c,
+            jaCadastrado: true,
+            cadastradoAgora: true,
+            funcionarioId: func.id,
+            motivoCorrespondencia: `Cadastrado e vinculado: ${func.nome}`,
+          };
+        })
+      );
+
+      setItensEscala((prev) =>
+        prev.map((item) => {
+          const itemNorm = normalizarTextoComparacao(item.funcionarioNome);
+          for (const [idx, func] of vinculosPorIdx.entries()) {
+            const colabOrig = colaboradoresDetectados[idx]?.nomeOriginal || '';
+            if (normalizarTextoComparacao(colabOrig) === itemNorm) {
+              return {
+                ...item,
+                funcionarioId: func.id,
+                funcionarioNome: func.nome,
+                setor: func.setor || item.setor,
+                funcao: func.cargo || item.funcao,
+              };
+            }
+          }
+          return item;
+        })
+      );
+
+      onReload();
+    } catch (err: any) {
+      setErroCadastroColab(err?.message || 'Não foi possível concluir o cadastro em lote.');
+    } finally {
+      setCadastrandoLote(false);
     }
   };
 
@@ -1292,76 +1557,152 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     setSalvandoNoPlanner(true);
 
     try {
-      const mapaFuncIdPorNome = new Map<string, string>();
+      const mapaFuncPorNorm = new Map<string, Funcionario>();
+      const mapaFuncPorId = new Map<string, Funcionario>();
       funcionarios.forEach((f) => {
-        mapaFuncIdPorNome.set(f.nome.toLowerCase().trim(), f.id);
+        mapaFuncPorId.set(f.id, f);
+        const n = normalizarTextoComparacao(f.nome);
+        if (n) mapaFuncPorNorm.set(n, f);
       });
 
       const novosColabsState = [...colaboradoresDetectados];
+      const novosFuncsParaSalvar: Funcionario[] = [];
+      const agoraCadastroIso = new Date().toISOString();
 
       for (let i = 0; i < novosColabsState.length; i++) {
         const colab = novosColabsState[i];
         let fId = colab.funcionarioId;
+        let funcRef = fId ? mapaFuncPorId.get(fId) : undefined;
 
-        if (!colab.jaCadastrado || !fId) {
-          const matchExistente = funcionarios.find(
-            (f) =>
-              f.nome.toLowerCase().trim() === colab.nomeOriginal.toLowerCase().trim() ||
-              (colab.sugestaoCadastroPrevio?.nome &&
-                f.nome.toLowerCase().trim() === colab.sugestaoCadastroPrevio.nome.toLowerCase().trim())
-          );
+        if (!colab.jaCadastrado || !funcRef) {
+          const nomeDesejado = String(
+            colab.sugestaoCadastroPrevio?.nome || colab.nomeOriginal || ''
+          )
+            .trim()
+            .replace(/\s+/g, ' ');
+          const matchExistente =
+            conciliarFuncionarioPorNome(nomeDesejado, fId, funcionarios) ||
+            conciliarFuncionarioPorNome(colab.nomeOriginal, fId, funcionarios);
+          const normDesejado = normalizarTextoComparacao(nomeDesejado);
+          const existentePorNorm = mapaFuncPorNorm.get(normDesejado);
 
           if (matchExistente) {
+            funcRef = mapaFuncPorId.get(matchExistente.id);
             fId = matchExistente.id;
-          } else {
-            fId = `func-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-            const nomeFinal = colab.sugestaoCadastroPrevio?.nome || colab.nomeOriginal;
-            const cargoFinal = colab.sugestaoCadastroPrevio?.cargo || 'Frentista';
-            const turnoFinal = colab.sugestaoCadastroPrevio?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
-
+          } else if (existentePorNorm) {
+            funcRef = existentePorNorm;
+            fId = existentePorNorm.id;
+          } else if (nomeDesejado.length >= 2) {
+            fId = `func-${Date.now()}-${i}-${Math.floor(100 + Math.random() * 899)}`;
+            const sug = colab.sugestaoCadastroPrevio;
+            const cargoFinal = String(sug?.cargo || 'Frentista').trim() || 'Frentista';
+            const setorFinal = String(sug?.setor || 'Pista').trim() || 'Pista';
             const novoFunc: Funcionario = {
               id: fId,
               postoId,
-              nome: nomeFinal,
-              cpf: colab.sugestaoCadastroPrevio?.cpf || `123.${Math.floor(100 + Math.random() * 900)}.${Math.floor(100 + Math.random() * 900)}-00`,
+              nome: nomeDesejado,
+              cpf: String(sug?.cpf || '').trim() || '—',
               matricula: `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
-              telefone: '(11) 98765-4321',
+              telefone: '—',
               cargo: cargoFinal,
-              funcao: colab.sugestaoCadastroPrevio?.funcao || 'Operacional de Pista',
-              turnoPreferencial: turnoFinal,
-              dataAdmissao: new Date().toISOString().slice(0, 10),
+              funcao: String(sug?.funcao || cargoFinal).trim() || cargoFinal,
+              setor: setorFinal,
+              ...(sug?.ala ? { ala: sug.ala } : {}),
+              ...(sug?.turma ? { turma: sug.turma } : {}),
+              turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+              dataAdmissao: agoraCadastroIso.slice(0, 10),
               status: 'ATIVO',
-              observacoes: 'Cadastrado automaticamente via Reconhecimento de Imagem de Escala',
-              criadoEm: new Date().toISOString(),
-              atualizadoEm: new Date().toISOString(),
+              observacoes: 'Cadastrado automaticamente ao aprovar escala por foto',
+              criadoEm: agoraCadastroIso,
+              atualizadoEm: agoraCadastroIso,
             };
 
-            await repoFuncionarios.save(postoId, novoFunc);
+            novosFuncsParaSalvar.push(novoFunc);
+            mapaFuncPorId.set(fId, novoFunc);
+            if (normDesejado) mapaFuncPorNorm.set(normDesejado, novoFunc);
+            funcRef = novoFunc;
+          }
+
+          if (fId) {
+            novosColabsState[i] = {
+              ...colab,
+              jaCadastrado: true,
+              cadastradoAgora: true,
+              funcionarioId: fId,
+            };
+          }
+        }
+
+        if (funcRef) {
+          const nOrig = normalizarTextoComparacao(colab.nomeOriginal);
+          if (nOrig) mapaFuncPorNorm.set(nOrig, funcRef);
+          if (colab.sugestaoCadastroPrevio?.nome) {
+            const nSug = normalizarTextoComparacao(colab.sugestaoCadastroPrevio.nome);
+            if (nSug) mapaFuncPorNorm.set(nSug, funcRef);
+          }
+        }
+      }
+
+      // Garante também que nenhum item solto na grade gere ID órfão
+      for (const item of itensEscala) {
+        if (item.funcionarioId && mapaFuncPorId.has(item.funcionarioId)) continue;
+        const nItem = normalizarTextoComparacao(item.funcionarioNome);
+        if (!nItem || nItem === 'nao identificado' || mapaFuncPorNorm.has(nItem)) continue;
+
+        const matchItem = conciliarFuncionarioPorNome(item.funcionarioNome, item.funcionarioId, funcionarios);
+        if (matchItem) {
+          const func = mapaFuncPorId.get(matchItem.id);
+          if (func) {
+            mapaFuncPorNorm.set(nItem, func);
+            continue;
+          }
+        }
+
+        const fId = `func-${Date.now()}-it-${Math.floor(100 + Math.random() * 899)}`;
+        const cargoIt = String(item.funcao || 'Frentista').trim() || 'Frentista';
+        const novoFunc: Funcionario = {
+          id: fId,
+          postoId,
+          nome: formatarNomeTitleCase(item.funcionarioNome),
+          cpf: '—',
+          matricula: `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
+          telefone: '—',
+          cargo: cargoIt,
+          funcao: cargoIt,
+          setor: String(item.setor || 'Pista').trim() || 'Pista',
+          turnoPreferencial: inferirTurnoPreferencialPorRegistro(
+            item.horarioInicio,
+            item.horarioFim,
+            item.turno
+          ),
+          dataAdmissao: agoraCadastroIso.slice(0, 10),
+          status: 'ATIVO',
+          observacoes: 'Cadastrado automaticamente ao aprovar escala por foto',
+          criadoEm: agoraCadastroIso,
+          atualizadoEm: agoraCadastroIso,
+        };
+        novosFuncsParaSalvar.push(novoFunc);
+        mapaFuncPorId.set(fId, novoFunc);
+        mapaFuncPorNorm.set(nItem, novoFunc);
+      }
+
+      if (novosFuncsParaSalvar.length > 0) {
+        await repoFuncionarios.saveBatch(postoId, novosFuncsParaSalvar);
+        for (const f of novosFuncsParaSalvar) {
+          try {
             await registrarAuditoria(
               postoId,
               userProfile?.uid || 'anon',
               userProfile?.nome || 'Operador',
               'FUNCIONARIOS',
               'Funcionario',
-              fId,
+              f.id,
               'CREATE',
               null,
-              novoFunc as unknown as Record<string, unknown>
+              f as unknown as Record<string, unknown>
             );
-          }
-
-          novosColabsState[i] = {
-            ...colab,
-            jaCadastrado: true,
-            cadastradoAgora: true,
-            funcionarioId: fId,
-          };
-        }
-
-        if (fId) {
-          mapaFuncIdPorNome.set(colab.nomeOriginal.toLowerCase().trim(), fId);
-          if (colab.sugestaoCadastroPrevio?.nome) {
-            mapaFuncIdPorNome.set(colab.sugestaoCadastroPrevio.nome.toLowerCase().trim(), fId);
+          } catch (auditErr) {
+            console.warn('[Auditoria] Falha não bloqueante:', auditErr);
           }
         }
       }
@@ -1382,40 +1723,15 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
 
       // Grava no Firestore respeitando o modo de importação selecionado
       for (const item of itensEscala) {
-        const nomeTrim = item.funcionarioNome.toLowerCase().trim();
-        let finalFuncId = item.funcionarioId || mapaFuncIdPorNome.get(nomeTrim);
-
-        if (!finalFuncId) {
-          const matchColab = novosColabsState.find(
-            (c) =>
-              c.nomeOriginal.toLowerCase().trim() === nomeTrim ||
-              (c.sugestaoCadastroPrevio?.nome &&
-                c.sugestaoCadastroPrevio.nome.toLowerCase().trim() === nomeTrim) ||
-              nomeTrim.includes(c.nomeOriginal.toLowerCase().trim()) ||
-              c.nomeOriginal.toLowerCase().trim().includes(nomeTrim)
-          );
-          if (matchColab?.funcionarioId) {
-            finalFuncId = matchColab.funcionarioId;
-          } else {
-            const matchFunc = funcionarios.find(
-              (f) =>
-                f.nome.toLowerCase().trim() === nomeTrim ||
-                nomeTrim.includes(f.nome.toLowerCase().trim()) ||
-                f.nome.toLowerCase().trim().includes(nomeTrim)
-            );
-            if (matchFunc) {
-              finalFuncId = matchFunc.id;
-            }
-          }
-        }
-
-        if (!finalFuncId) {
-          finalFuncId = `func-escala-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        }
+        const normItem = normalizarTextoComparacao(item.funcionarioNome);
+        const funcPorId = item.funcionarioId ? mapaFuncPorId.get(item.funcionarioId) : undefined;
+        const funcPorNorm = mapaFuncPorNorm.get(normItem);
+        const finalFuncId = funcPorId?.id || funcPorNorm?.id || item.funcionarioId;
+        if (!finalFuncId) continue;
 
         const dataIso = normalizarDataParaIso(item.data, mesAnoReferencia);
         const id = `escala-${finalFuncId}-${dataIso}`;
-        const funcVinculado = funcionarios.find((f) => f.id === finalFuncId);
+        const funcVinculado = mapaFuncPorId.get(finalFuncId) || funcPorNorm;
         const escalaExistente = escalas.find((e) => e.id === id);
 
         // No modo MESCLAR, se já existir um turno de trabalho e o novo estiver em branco, preserva o anterior
@@ -1660,7 +1976,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-50 text-purple-700 text-xs font-bold rounded-full mb-2 border border-purple-100">
             <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-            Visão Multimodal Gemini 3.8 Flash • Otimização para Postos
+            Visão Multimodal Google Gemini • Leitura de Escala
           </div>
           <h2 className="text-xl font-bold text-slate-900">
             Reconhecimento Avançado de Imagem de Escala
@@ -2007,84 +2323,37 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
               )}
             </div>
 
-            {/* Seletor e Indicador do Motor de IA com DeepSeek */}
-            <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 p-4 rounded-xl border border-blue-200 shadow-2xs space-y-3">
+            {/* Indicador do Motor de Visão Google Gemini */}
+            <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-teal-50 p-4 rounded-xl border border-blue-200 shadow-2xs">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                 <div>
                   <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                    Motor de Reconhecimento e Raciocínio de Escala:
+                    Motor de Leitura por Visão:
                   </span>
                   <p className="text-[11px] text-slate-600 font-mono mt-0.5">
-                    {motorIA === 'deepseek'
-                      ? 'POST /api/deepseek/analyze-schedule (DeepSeek AI Engine)'
-                      : motorIA === 'openrouter'
-                      ? 'POST /api/analyze-schedule-image (OpenRouter multimodal)'
-                      : 'POST /api/gemini/escala-ocr (Google Gemini Vision)'}
+                    POST /api/gemini/escala-ocr (Google Gemini Vision)
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>{motorIA === 'deepseek' ? '🐋 DeepSeek Ativo' : motorIA === 'openrouter' ? 'OpenRouter API' : 'Gemini Vision'}</span>
-                </div>
-              </div>
-
-              {/* Botões seletores de motor de IA */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-blue-100">
-                <button
-                  type="button"
-                  onClick={() => setMotorIA('deepseek')}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                    motorIA === 'deepseek'
-                      ? 'bg-blue-600 text-white shadow-xs border border-blue-700'
-                      : 'bg-white text-slate-700 hover:bg-blue-50 border border-slate-200'
-                  }`}
-                >
-                  <span>🐋</span>
-                  <span>DeepSeek AI</span>
-                  <span className="text-[10px] bg-blue-100 text-blue-900 px-1.5 py-0.2 rounded font-semibold ml-1">
-                    Recomendado
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMotorIA('openrouter')}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                    motorIA === 'openrouter'
-                      ? 'bg-purple-600 text-white shadow-xs border border-purple-700'
-                      : 'bg-white text-slate-700 hover:bg-purple-50 border border-slate-200'
-                  }`}
-                >
-                  <span>⚡</span>
-                  <span>OpenRouter Multimodal</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMotorIA('gemini')}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                    motorIA === 'gemini'
-                      ? 'bg-amber-600 text-white shadow-xs border border-amber-700'
-                      : 'bg-white text-slate-700 hover:bg-amber-50 border border-slate-200'
-                  }`}
-                >
-                  <span>✨</span>
                   <span>Google Gemini Vision</span>
-                </button>
+                </div>
               </div>
             </div>
 
             {/* Estado de Carregamento em Tempo Real */}
             {processando && (
-              <div className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 border-2 border-blue-300 rounded-xl p-5 text-center space-y-3.5 shadow-sm">
+              <div className="bg-gradient-to-br from-blue-50 via-indigo-50 to-teal-50 border-2 border-blue-300 rounded-xl p-5 text-center space-y-3.5 shadow-sm">
                 <div className="relative inline-flex items-center justify-center">
                   <div className="w-12 h-12 border-3 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
                   <Sparkles className="w-5 h-5 text-blue-600 absolute animate-pulse" />
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 flex items-center justify-center gap-2">
-                    <span>Reconhecendo Escala com {motorIA === 'deepseek' ? 'DeepSeek AI' : 'IA Multimodal'}</span>
+                    <span>Reconhecendo Escala com Google Gemini Vision</span>
                     <span className="text-[11px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded border border-blue-200">
-                      {motorIA === 'deepseek' ? '/api/deepseek/analyze-schedule' : '/api/analyze-schedule-image'}
+                      /api/gemini/escala-ocr
                     </span>
                   </h4>
                   <p className="text-xs text-slate-600 mt-1 max-w-sm mx-auto font-medium">
@@ -2096,7 +2365,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                     ⏱️ Tempo decorrido: {tempoDecorrido}s
                   </span>
                   <span className="bg-white px-2.5 py-1 rounded-full border border-blue-200 shadow-2xs font-semibold text-blue-900">
-                    📡 Status: HTTP 200 OK em andamento
+                    📡 Leitura em andamento
                   </span>
                 </div>
                 {/* Barra de progresso animada */}
@@ -2116,14 +2385,12 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                 {processando ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Reconhecendo via {motorIA === 'deepseek' ? 'DeepSeek AI' : 'IA'} ({tempoDecorrido}s)...
+                    Reconhecendo via Gemini Vision ({tempoDecorrido}s)...
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4 text-emerald-300" />
-                    {motorIA === 'deepseek'
-                      ? '🐋 Analisar e Reconhecer Escala com DeepSeek'
-                      : 'Analisar Escala via IA'}
+                    Analisar e Reconhecer Escala com Gemini
                   </>
                 )}
               </button>
@@ -2150,20 +2417,20 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                     className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded text-xs transition shadow-xs cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Tentar Novamente via /api/analyze-schedule-image
+                    Tentar Novamente com Gemini Vision
                   </button>
                 )}
               </div>
             )}
 
-            {/* Visualizador de JSON Cru Retornado pelo Backend (OpenRouter) */}
+            {/* Visualizador de JSON Cru Retornado pelo Backend (Gemini Vision) */}
             {rawJsonResponse && (
               <div className="bg-slate-900 text-slate-100 p-3.5 rounded-xl border border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
                     <span className="font-bold font-mono text-[11px] text-emerald-300">
-                      JSON Cru (/api/analyze-schedule-image)
+                      JSON Cru (/api/gemini/escala-ocr)
                     </span>
                   </div>
                   <button
@@ -2270,95 +2537,220 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {totalNaoCadastrados > 0
-                      ? `${totalNaoCadastrados} colaborador(es) não cadastrado(s) encontrado(s). Realize o cadastro prévio ou aprove para cadastrar automaticamente.`
+                      ? `${totalNaoCadastrados} funcionário(s) sem cadastro. Edite cargo, setor, turma ou ala antes de cadastrar.`
                       : 'Todos os colaboradores identificados já possuem cadastro ativo no posto.'}
                   </p>
                 </div>
 
                 {totalNaoCadastrados > 0 && (
                   <button
+                    type="button"
+                    disabled={cadastrandoLote}
                     onClick={handleCadastrarTodosNaoCadastrados}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition shadow-xs cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition shadow-xs cursor-pointer"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Cadastrar Todos ({totalNaoCadastrados})
+                    <UserPlus className="w-4 h-4" />
+                    {cadastrandoLote ? 'Cadastrando...' : `Cadastrar Todos (${totalNaoCadastrados})`}
                   </button>
                 )}
               </div>
 
-              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+              {erroCadastroColab && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{erroCadastroColab}</span>
+                </div>
+              )}
+
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                 {colaboradoresDetectados.map((colab, idx) => (
                   <div
                     key={idx}
-                    className={`p-2.5 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
+                    className={`p-3 rounded-xl border text-xs space-y-2.5 ${
                       colab.jaCadastrado
                         ? 'bg-slate-50 border-slate-200'
-                        : 'bg-amber-50/80 border-amber-200'
+                        : 'bg-amber-50/80 border-amber-300'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs ${
-                          colab.jaCadastrado
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {colab.jaCadastrado ? <Check className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
-                      </div>
-                      <div>
-                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                          {colab.nomeOriginal}
-                          {colab.confianca && (
-                            <span
-                              className={`text-[9px] px-1.5 py-0.2 rounded font-mono uppercase ${
-                                colab.confianca === 'ALTA'
-                                  ? 'bg-emerald-100 text-emerald-700 font-semibold'
-                                  : 'bg-amber-100 text-amber-800 font-semibold'
-                              }`}
-                            >
-                              Confiança {colab.confianca}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {colab.jaCadastrado ? (
-                            <span className="text-emerald-700 font-medium flex items-center gap-1">
-                              <UserCheck className="w-3 h-3" /> Já cadastrado • {colab.motivoCorrespondencia}
-                            </span>
-                          ) : (
-                            <span className="text-amber-800 font-medium">
-                              Pendente de cadastro • Cargo sugerido: {colab.sugestaoCadastroPrevio?.cargo}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <select
-                        value={colab.funcionarioId || ''}
-                        onChange={(e) => handleVincularColaboradorManual(idx, e.target.value)}
-                        className="px-2.5 py-1 bg-white border border-slate-300 rounded text-[11px] font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500"
-                        title="Vincular linha escaneada a um funcionário do posto"
-                      >
-                        <option value="">+ Criar como Novo Funcionário</option>
-                        {funcionarios.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            Vincular: {f.nome} ({f.cargo})
-                          </option>
-                        ))}
-                      </select>
-
-                      {!colab.jaCadastrado && colab.sugestaoCadastroPrevio && (
-                        <button
-                          onClick={() => handleCadastrarPrevioIndividual(colab, idx)}
-                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded text-[11px] transition shrink-0 cursor-pointer"
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                            colab.jaCadastrado
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
                         >
-                          Cadastrar Agora
-                        </button>
-                      )}
+                          {colab.jaCadastrado ? <Check className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+                        </div>
+                        <div>
+                          <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                            {colab.nomeOriginal}
+                            {colab.confianca && (
+                              <span
+                                className={`text-[9px] px-1.5 py-0.5 rounded font-mono uppercase ${
+                                  colab.confianca === 'ALTA'
+                                    ? 'bg-emerald-100 text-emerald-700 font-semibold'
+                                    : 'bg-amber-100 text-amber-800 font-semibold'
+                                }`}
+                              >
+                                Confiança {colab.confianca}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {colab.jaCadastrado ? (
+                              <span className="text-emerald-700 font-medium flex items-center gap-1">
+                                <UserCheck className="w-3.5 h-3.5" /> Já cadastrado • {colab.motivoCorrespondencia}
+                              </span>
+                            ) : (
+                              <span className="text-amber-800 font-medium">
+                                Sem cadastro no posto • Revise os dados abaixo para cadastrar
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          value={colab.funcionarioId || ''}
+                          onChange={(e) => handleVincularColaboradorManual(idx, e.target.value)}
+                          className="min-h-[44px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500"
+                          title="Vincular linha escaneada a um funcionário do posto"
+                        >
+                          <option value="">+ Criar como Novo Funcionário</option>
+                          {funcionarios.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              Vincular: {f.nome} ({f.cargo})
+                            </option>
+                          ))}
+                        </select>
+
+                        {!colab.jaCadastrado && colab.sugestaoCadastroPrevio && (
+                          <button
+                            type="button"
+                            disabled={cadastrandoLote}
+                            onClick={() => handleCadastrarPrevioIndividual(colab, idx)}
+                            className="min-h-[44px] px-3.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition shrink-0 cursor-pointer"
+                          >
+                            Cadastrar Agora
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {!colab.jaCadastrado && colab.sugestaoCadastroPrevio && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2 border-t border-amber-200/80">
+                        <div className="lg:col-span-2">
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            Nome completo
+                          </label>
+                          <input
+                            type="text"
+                            value={colab.sugestaoCadastroPrevio.nome}
+                            onChange={(e) =>
+                              handleAtualizarSugestaoCadastro(idx, { nome: e.target.value })
+                            }
+                            className="w-full min-h-[44px] px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">Cargo</label>
+                          <select
+                            value={colab.sugestaoCadastroPrevio.cargo}
+                            onChange={(e) =>
+                              handleAtualizarSugestaoCadastro(idx, {
+                                cargo: e.target.value,
+                                funcao: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-[44px] px-2 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900"
+                          >
+                            <option value="Frentista">Frentista</option>
+                            <option value="Operador de Caixa">Operador de Caixa</option>
+                            <option value="Lubrificador">Lubrificador</option>
+                            <option value="Supervisor de Pista">Supervisor de Pista</option>
+                            <option value="Gerente">Gerente</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">Setor</label>
+                          <select
+                            value={colab.sugestaoCadastroPrevio.setor || 'Pista'}
+                            onChange={(e) =>
+                              handleAtualizarSugestaoCadastro(idx, { setor: e.target.value })
+                            }
+                            className="w-full min-h-[44px] px-2 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900"
+                          >
+                            <option value="Pista">Pista</option>
+                            <option value="Caixa">Caixa</option>
+                            <option value="Troca de Óleo">Troca de Óleo</option>
+                            <option value="Conveniência">Conveniência</option>
+                            <option value="Administrativo">Administrativo</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            Turma / Ala
+                          </label>
+                          <div className="grid grid-cols-2 gap-1">
+                            <select
+                              value={colab.sugestaoCadastroPrevio.turma || ''}
+                              onChange={(e) =>
+                                handleAtualizarSugestaoCadastro(idx, {
+                                  turma: (e.target.value as TurmaEscala) || '',
+                                })
+                              }
+                              className="w-full min-h-[44px] px-1.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-semibold text-slate-900"
+                            >
+                              <option value="">Turma —</option>
+                              <option value="IMPAR">Ímpar</option>
+                              <option value="PAR">Par</option>
+                            </select>
+                            <select
+                              value={colab.sugestaoCadastroPrevio.ala || ''}
+                              onChange={(e) =>
+                                handleAtualizarSugestaoCadastro(idx, {
+                                  ala: (e.target.value as AlaTrabalho) || '',
+                                })
+                              }
+                              className="w-full min-h-[44px] px-1.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-semibold text-slate-900"
+                            >
+                              <option value="">Ala —</option>
+                              <option value="GASOLINA">Gasolina</option>
+                              <option value="DIESEL">Diesel</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            Turno preferencial
+                          </label>
+                          <select
+                            value={
+                              colab.sugestaoCadastroPrevio.turnoPreferencial ||
+                              'Turno 1 - Manhã (06h - 14h)'
+                            }
+                            onChange={(e) =>
+                              handleAtualizarSugestaoCadastro(idx, {
+                                turnoPreferencial: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-[44px] px-2 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-semibold text-slate-900"
+                          >
+                            <option value="Turno 1 - Manhã (06h - 14h)">T1 Manhã (06h-14h)</option>
+                            <option value="Turno 2 - Tarde (14h - 22h)">T2 Tarde (14h-22h)</option>
+                            <option value="Turno 3 - Noite (22h - 06h)">T3 Noite (22h-06h)</option>
+                            <option value="12x36 Manhã/Dia (06h - 18h)">12x36 Dia (06h-18h)</option>
+                            <option value="12x36 Reforço (10h - 22h)">12x36 Reforço (10h-22h)</option>
+                            <option value="12x36 Noite (18h - 06h)">12x36 Noite (18h-06h)</option>
+                            <option value="Turno Horista">Turno Horista</option>
+                            <option value="Administrativo (08h - 17h)">ADM (08h-17h)</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

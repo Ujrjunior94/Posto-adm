@@ -230,6 +230,7 @@ const MainApp: React.FC = () => {
     userProfile,
     loading: authLoading,
     authError,
+    clearAuthError,
     postoId,
     signInWithGoogle,
     signInWithCredentials,
@@ -264,6 +265,7 @@ const MainApp: React.FC = () => {
   const [mostrarCadastroSenha, setMostrarCadastroSenha] = useState(false);
   const [erroAuth, setErroAuth] = useState('');
   const [autenticando, setAutenticando] = useState(false);
+  const [autenticandoGoogle, setAutenticandoGoogle] = useState(false);
 
   // States dos dados operacionais reais em tempo real
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
@@ -529,6 +531,20 @@ const MainApp: React.FC = () => {
       }
     };
 
+    const handleLoginGoogle = async () => {
+      if (autenticando || autenticandoGoogle) return;
+      setErroAuth('');
+      clearAuthError();
+      setAutenticandoGoogle(true);
+      try {
+        await signInWithGoogle();
+      } catch (err: unknown) {
+        setErroAuth(err instanceof Error ? err.message : 'Falha na autenticação via Google.');
+      } finally {
+        setAutenticandoGoogle(false);
+      }
+    };
+
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 text-white font-sans">
         <div className="max-w-md w-full bg-slate-900 border border-slate-800 p-6 sm:p-7 rounded-2xl shadow-2xl space-y-5">
@@ -555,6 +571,7 @@ const MainApp: React.FC = () => {
               onClick={() => {
                 setModoAcesso('LOGIN');
                 setErroAuth('');
+                clearAuthError();
               }}
               className={`min-h-[44px] py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
                 modoAcesso === 'LOGIN'
@@ -569,6 +586,7 @@ const MainApp: React.FC = () => {
               onClick={() => {
                 setModoAcesso('CADASTRO');
                 setErroAuth('');
+                clearAuthError();
               }}
               className={`min-h-[44px] py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
                 modoAcesso === 'CADASTRO'
@@ -642,7 +660,7 @@ const MainApp: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={autenticando}
+                disabled={autenticando || autenticandoGoogle}
                 className="w-full min-h-[44px] py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
               >
                 {autenticando ? 'Entrando...' : 'Entrar no Sistema'}
@@ -650,10 +668,11 @@ const MainApp: React.FC = () => {
 
               <button
                 type="button"
-                onClick={signInWithGoogle}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                disabled={autenticando || autenticandoGoogle}
+                onClick={handleLoginGoogle}
+                className="w-full min-h-[44px] py-2.5 px-4 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
-                <span>Entrar com Conta Google</span>
+                <span>{autenticandoGoogle ? 'Conectando com Google...' : 'Entrar com Conta Google'}</span>
               </button>
             </form>
           ) : (

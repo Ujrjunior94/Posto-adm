@@ -19,7 +19,7 @@ export class GeminiVisionProvider implements AIProvider {
     const { dataUrl, mimeType } = normalizarDataUrl(image, options?.mimeType || 'image/jpeg');
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 50000);
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
 
     try {
       const response = await fetch('/api/gemini/escala-ocr', {
@@ -30,6 +30,7 @@ export class GeminiVisionProvider implements AIProvider {
           imageBase64: dataUrl,
           mimeType,
           mesAnoReferencia: options?.mesAnoReferencia,
+          funcionariosCadastrados: options?.funcionariosCadastrados,
           engine: 'gemini',
           provider: 'gemini',
         }),

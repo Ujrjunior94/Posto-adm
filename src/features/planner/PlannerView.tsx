@@ -954,9 +954,9 @@ export const PlannerView: React.FC<PlannerProps> = ({
   const processarImagemEscala = async (dataUrl: string, mimeType: string = 'image/jpeg') => {
     setImagemEscalaBase64(dataUrl);
     setEscaneandoIA(true);
-    setAvisoScanner('OpenRouter API analisando a escala: reconhecendo dados visuais da imagem...');
+    setAvisoScanner('Google Gemini Vision analisando a escala: reconhecendo dados visuais da imagem...');
     setErroScanner('');
-    setMotorUtilizadoScanner('OpenRouter Multimodal');
+    setMotorUtilizadoScanner('Google Gemini Vision');
 
     try {
       const data = await requisitarLeituraEscalaOCR({
@@ -1276,9 +1276,9 @@ export const PlannerView: React.FC<PlannerProps> = ({
               id: funcId,
               postoId,
               nome: funcNome,
-              cpf: '000.000.000-00',
+              cpf: '—',
               matricula: `MAT-${Math.floor(1000 + Math.random() * 9000)}`,
-              telefone: '',
+              telefone: '—',
               cargo: linha.cargoSugerido || 'Frentista',
               funcao: linha.cargoSugerido || 'Frentista',
               setor: linha.setorSugerido || 'Pista',
@@ -2645,6 +2645,9 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
         funcionarios={funcionarios}
         anoMesAtual={mesAnoStr}
         currentDate={currentDate}
+        onFuncionariosCadastrados={async () => {
+          await onReload();
+        }}
         onSuccess={async () => {
           setMensagemUndo({
             tipo: 'sucesso',
