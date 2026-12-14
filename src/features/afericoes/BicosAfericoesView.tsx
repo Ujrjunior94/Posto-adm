@@ -51,6 +51,34 @@ import { ModalAlternarPrecosLote } from './ModalAlternarPrecosLote';
 import { DesvioAfericaoGauge } from './DesvioAfericaoGauge';
 import { DiagramaBombaCombustivel } from './DiagramaBombaCombustivel';
 import { PainelCadastroERelatorioFoto } from './PainelCadastroERelatorioFoto';
+import {
+  chaveRascunho,
+  lerRascunho,
+  limparRascunho,
+  salvarRascunho,
+} from '../../utils/rascunhoFormulario';
+import { AvisoRascunhoRestaurado } from '../../components/AvisoRascunhoRestaurado';
+
+interface RascunhoNovaAfericao {
+  bicoId: string;
+  volumeAferido: number;
+  toleranciaConfigurada: number;
+  funcionarioId: string;
+  equipamento: string;
+  observacao: string;
+  encerranteFinalAfericao: string;
+  lacreInmetroAfericao: string;
+  resumoFotoAfericao: string;
+}
+
+interface RascunhoCadastroBico {
+  numBico: number;
+  bomba: string;
+  tanqueId: string;
+  produto: string;
+  lado: 'A' | 'B';
+  novoBicoPrecoBase: number;
+}
 
 const repoTanques = new PostoSubcollectionRepository<Tanque>('tanques');
 const repoBicos = new PostoSubcollectionRepository<Bico>('bicos');
@@ -138,6 +166,170 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   const [produto, setProduto] = useState('Gasolina Comum');
   const [lado, setLado] = useState<'A' | 'B'>('A');
   const [novoBicoPrecoBase, setNovoBicoPrecoBase] = useState<number>(5.89);
+
+  // Rascunho automático local (nova aferição e cadastro de bico)
+  const [rascunhoAfericaoEm, setRascunhoAfericaoEm] = useState<number | null>(null);
+  const [rascunhoBicoEm, setRascunhoBicoEm] = useState<number | null>(null);
+  const digitouAfericaoRef = useRef<boolean>(false);
+  const digitouBicoRef = useRef<boolean>(false);
+  const baselineBicoRef = useRef<RascunhoCadastroBico | null>(null);
+  const sessaoModalBicoRef = useRef<string>('');
+  const chaveRascunhoAfericao = chaveRascunho('nova-afericao', postoId, userProfile?.uid);
+  const chaveRascunhoBico = chaveRascunho(
+    'cadastro-bico',
+    postoId,
+    userProfile?.uid,
+    bicoEditandoCadastro ? `edit-${bicoEditandoCadastro.id}` : 'novo'
+  );
+
+  const aplicarRascunhoAfericao = (d: RascunhoNovaAfericao) => {
+    if (d.bicoId) setBicoId(d.bicoId);
+    setVolumeAferido(d.volumeAferido ?? 20.0);
+    setToleranciaConfigurada(d.toleranciaConfigurada ?? TOLERANCIA_DESVIO_PADRAO_L);
+    if (d.funcionarioId) setFuncionarioId(d.funcionarioId);
+    setEquipamento(d.equipamento || 'Medidor Padrão 20L Inmetro');
+    setObservacao(d.observacao || '');
+    setEncerranteFinalAfericao(d.encerranteFinalAfericao || '');
+    setLacreInmetroAfericao(d.lacreInmetroAfericao || '');
+    setResumoFotoAfericao(d.resumoFotoAfericao || '');
+  };
+
+  const descartarRascunhoAfericao = () => {
+    limparRascunho(chaveRascunhoAfericao);
+    digitouAfericaoRef.current = false;
+    setRascunhoAfericaoEm(null);
+    setVolumeAferido(20.0);
+    setToleranciaConfigurada(TOLERANCIA_DESVIO_PADRAO_L);
+    setEquipamento('Medidor Padrão 20L Inmetro');
+    setObservacao('');
+    setEncerranteFinalAfericao('');
+    setLacreInmetroAfericao('');
+    setResumoFotoAfericao('');
+    setFotoAfericaoBase64('');
+  };
+
+  const aplicarRascunhoBico = (d: RascunhoCadastroBico) => {
+    setNumBico(d.numBico || 1);
+    setBomba(d.bomba || '');
+    if (d.tanqueId) setTanqueId(d.tanqueId);
+    setProduto(d.produto || 'Gasolina Comum');
+    setLado(d.lado === 'B' ? 'B' : 'A');
+    setNovoBicoPrecoBase(d.novoBicoPrecoBase || 5.89);
+  };
+
+  const descartarRascunhoBico = () => {
+    limparRascunho(chaveRascunhoBico);
+    digitouBicoRef.current = false;
+    setRascunhoBicoEm(null);
+    if (baselineBicoRef.current) aplicarRascunhoBico(baselineBicoRef.current);
+  };
+
+  // Restaura rascunho da nova aferição uma vez (expira em 24h)
+  const rascunhoAfericaoLidoRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (rascunhoAfericaoLidoRef.current || !userProfile?.uid) return;
+    rascunhoAfericaoLidoRef.current = true;
+    const rascunho = lerRascunho<RascunhoNovaAfericao>(chaveRascunhoAfericao);
+    if (rascunho) {
+      aplicarRascunhoAfericao(rascunho.dados);
+      setRascunhoAfericaoEm(rascunho.salvoEm);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveRascunhoAfericao, userProfile?.uid]);
+
+  // Ao abrir o cadastro de bico, captura baseline e restaura rascunho se houver
+  useEffect(() => {
+    if (!isModalBico) {
+      sessaoModalBicoRef.current = '';
+      digitouBicoRef.current = false;
+      setRascunhoBicoEm(null);
+      return;
+    }
+    if (sessaoModalBicoRef.current === chaveRascunhoBico) return;
+    sessaoModalBicoRef.current = chaveRascunhoBico;
+    digitouBicoRef.current = false;
+    baselineBicoRef.current = {
+      numBico,
+      bomba,
+      tanqueId,
+      produto,
+      lado,
+      novoBicoPrecoBase,
+    };
+    const rascunho = lerRascunho<RascunhoCadastroBico>(chaveRascunhoBico);
+    if (rascunho) {
+      aplicarRascunhoBico(rascunho.dados);
+      setRascunhoBicoEm(rascunho.salvoEm);
+    } else {
+      setRascunhoBicoEm(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModalBico, chaveRascunhoBico]);
+
+  // Autosave nova aferição (sem a foto, que é grande demais para o aparelho)
+  useEffect(() => {
+    if (!isModalAfericao || !digitouAfericaoRef.current) return;
+    const snapshot: RascunhoNovaAfericao = {
+      bicoId,
+      volumeAferido,
+      toleranciaConfigurada,
+      funcionarioId,
+      equipamento,
+      observacao,
+      encerranteFinalAfericao,
+      lacreInmetroAfericao,
+      resumoFotoAfericao,
+    };
+    const gravar = () => salvarRascunho(chaveRascunhoAfericao, snapshot);
+    const timer = window.setTimeout(gravar, 400);
+    const aoOcultar = () => {
+      if (document.visibilityState === 'hidden') gravar();
+    };
+    document.addEventListener('visibilitychange', aoOcultar);
+    window.addEventListener('pagehide', gravar);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', aoOcultar);
+      window.removeEventListener('pagehide', gravar);
+    };
+  }, [
+    isModalAfericao,
+    chaveRascunhoAfericao,
+    bicoId,
+    volumeAferido,
+    toleranciaConfigurada,
+    funcionarioId,
+    equipamento,
+    observacao,
+    encerranteFinalAfericao,
+    lacreInmetroAfericao,
+    resumoFotoAfericao,
+  ]);
+
+  // Autosave cadastro de bico
+  useEffect(() => {
+    if (!isModalBico || !digitouBicoRef.current) return;
+    const snapshot: RascunhoCadastroBico = {
+      numBico,
+      bomba,
+      tanqueId,
+      produto,
+      lado,
+      novoBicoPrecoBase,
+    };
+    const gravar = () => salvarRascunho(chaveRascunhoBico, snapshot);
+    const timer = window.setTimeout(gravar, 400);
+    const aoOcultar = () => {
+      if (document.visibilityState === 'hidden') gravar();
+    };
+    document.addEventListener('visibilitychange', aoOcultar);
+    window.addEventListener('pagehide', gravar);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', aoOcultar);
+      window.removeEventListener('pagehide', gravar);
+    };
+  }, [isModalBico, chaveRascunhoBico, numBico, bomba, tanqueId, produto, lado, novoBicoPrecoBase]);
 
   // Sincroniza IDs selecionados quando dados da nuvem chegam via onSnapshot
   useEffect(() => {
@@ -637,6 +829,9 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       novoBico as unknown as Record<string, unknown>
     );
 
+    limparRascunho(chaveRascunhoBico);
+    digitouBicoRef.current = false;
+    setRascunhoBicoEm(null);
     setIsModalBico(false);
     setBicoEditandoCadastro(null);
     onReload();
@@ -806,6 +1001,9 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       novaAfericao as unknown as Record<string, unknown>
     );
 
+    limparRascunho(chaveRascunhoAfericao);
+    digitouAfericaoRef.current = false;
+    setRascunhoAfericaoEm(null);
     setFotoAfericaoBase64('');
     setResumoFotoAfericao('');
     setEncerranteFinalAfericao('');
@@ -2236,7 +2434,15 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
 
       {/* Modal de Aferição (Sempre 20L e Desvio entre ± 100 ml) */}
       {isModalAfericao && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onChangeCapture={() => {
+            digitouAfericaoRef.current = true;
+          }}
+          onInputCapture={() => {
+            digitouAfericaoRef.current = true;
+          }}
+        >
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -2262,6 +2468,12 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
             </div>
 
             <form onSubmit={handleSalvarAfericao} className="space-y-4 mt-4">
+              {rascunhoAfericaoEm !== null && (
+                <AvisoRascunhoRestaurado
+                  salvoEm={rascunhoAfericaoEm}
+                  onDescartar={descartarRascunhoAfericao}
+                />
+              )}
               {/* Leitura Inteligente por Foto dentro do Modal */}
               <div className="p-3.5 bg-slate-900 text-white rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -2500,13 +2712,24 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
 
       {/* Modal Novo / Alterar Bico */}
       {isModalBico && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onChangeCapture={() => {
+            digitouBicoRef.current = true;
+          }}
+          onInputCapture={() => {
+            digitouBicoRef.current = true;
+          }}
+        >
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
             <h3 className="text-base font-bold text-slate-900 mb-3">
               {bicoEditandoCadastro ? `Alterar Bico ${bicoEditandoCadastro.numero}` : 'Novo Bico de Combustível'}
             </h3>
 
             <form onSubmit={handleSalvarBico} className="space-y-3.5">
+              {rascunhoBicoEm !== null && (
+                <AvisoRascunhoRestaurado salvoEm={rascunhoBicoEm} onDescartar={descartarRascunhoBico} />
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">

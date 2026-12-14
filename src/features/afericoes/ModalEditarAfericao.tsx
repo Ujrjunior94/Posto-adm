@@ -1,8 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Afericao, Bico, Funcionario } from '../../types';
 import { calcularAfericao, TOLERANCIA_DESVIO_PADRAO_L } from '../../utils/calculations';
 import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import { DesvioAfericaoGauge } from './DesvioAfericaoGauge';
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  chaveRascunho,
+  lerRascunho,
+  limparRascunho,
+  salvarRascunho,
+} from '../../utils/rascunhoFormulario';
+import { AvisoRascunhoRestaurado } from '../../components/AvisoRascunhoRestaurado';
+
+interface RascunhoEditarAfericao {
+  bicoId: string;
+  funcionarioId: string;
+  data: string;
+  hora: string;
+  volumeAferido: number;
+  toleranciaConfigurada: number;
+  equipamento: string;
+  observacao: string;
+}
 import {
   X,
   Gauge,
@@ -43,19 +62,105 @@ export const ModalEditarAfericao: React.FC<ModalEditarAfericaoProps> = ({
   const [equipamento, setEquipamento] = useState('Medidor Padrão 20L Inmetro');
   const [observacao, setObservacao] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const { postoId, userProfile } = useAuth();
+  const [rascunhoEm, setRascunhoEm] = useState<number | null>(null);
+  const digitouRef = useRef<boolean>(false);
+  const sessaoRef = useRef<string>('');
+  const baselineRef = useRef<RascunhoEditarAfericao | null>(null);
+  const chaveAtual = chaveRascunho(
+    'editar-afericao',
+    postoId,
+    userProfile?.uid,
+    afericao ? `edit-${afericao.id}` : 'sem-id'
+  );
+
+  const aplicar = (d: RascunhoEditarAfericao) => {
+    setBicoId(d.bicoId || '');
+    setFuncionarioId(d.funcionarioId || '');
+    setData(d.data || '');
+    setHora(d.hora || '');
+    setVolumeAferido(d.volumeAferido ?? 20.0);
+    setToleranciaConfigurada(d.toleranciaConfigurada ?? TOLERANCIA_DESVIO_PADRAO_L);
+    setEquipamento(d.equipamento || 'Medidor Padrão 20L Inmetro');
+    setObservacao(d.observacao || '');
+  };
+
+  const descartarRascunho = () => {
+    limparRascunho(chaveAtual);
+    digitouRef.current = false;
+    setRascunhoEm(null);
+    if (baselineRef.current) aplicar(baselineRef.current);
+  };
 
   useEffect(() => {
-    if (afericao) {
-      setBicoId(afericao.bicoId || bicos[0]?.id || '');
-      setFuncionarioId(afericao.funcionarioId || funcionarios[0]?.id || '');
-      setData(afericao.data || new Date().toISOString().slice(0, 10));
-      setHora(afericao.hora || new Date().toLocaleTimeString('pt-BR').slice(0, 5));
-      setVolumeAferido(afericao.volumeAferido ?? 20.0);
-      setToleranciaConfigurada(afericao.toleranciaConfigurada ?? TOLERANCIA_DESVIO_PADRAO_L);
-      setEquipamento(afericao.equipamento || 'Medidor Padrão 20L Inmetro');
-      setObservacao(afericao.observacao || '');
+    if (!isOpen || !afericao) {
+      sessaoRef.current = '';
+      digitouRef.current = false;
+      setRascunhoEm(null);
+      return;
     }
-  }, [afericao, bicos, funcionarios]);
+    if (sessaoRef.current === chaveAtual) return;
+    sessaoRef.current = chaveAtual;
+    digitouRef.current = false;
+    const baseline: RascunhoEditarAfericao = {
+      bicoId: afericao.bicoId || bicos[0]?.id || '',
+      funcionarioId: afericao.funcionarioId || funcionarios[0]?.id || '',
+      data: afericao.data || new Date().toISOString().slice(0, 10),
+      hora: afericao.hora || new Date().toLocaleTimeString('pt-BR').slice(0, 5),
+      volumeAferido: afericao.volumeAferido ?? 20.0,
+      toleranciaConfigurada: afericao.toleranciaConfigurada ?? TOLERANCIA_DESVIO_PADRAO_L,
+      equipamento: afericao.equipamento || 'Medidor Padrão 20L Inmetro',
+      observacao: afericao.observacao || '',
+    };
+    baselineRef.current = baseline;
+    aplicar(baseline);
+    const rascunho = lerRascunho<RascunhoEditarAfericao>(chaveAtual);
+    if (rascunho) {
+      aplicar(rascunho.dados);
+      setRascunhoEm(rascunho.salvoEm);
+    } else {
+      setRascunhoEm(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, afericao, chaveAtual]);
+
+  useEffect(() => {
+    if (!isOpen || !digitouRef.current || salvando) return;
+    const snapshot: RascunhoEditarAfericao = {
+      bicoId,
+      funcionarioId,
+      data,
+      hora,
+      volumeAferido,
+      toleranciaConfigurada,
+      equipamento,
+      observacao,
+    };
+    const gravar = () => salvarRascunho(chaveAtual, snapshot);
+    const timer = window.setTimeout(gravar, 400);
+    const aoOcultar = () => {
+      if (document.visibilityState === 'hidden') gravar();
+    };
+    document.addEventListener('visibilitychange', aoOcultar);
+    window.addEventListener('pagehide', gravar);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', aoOcultar);
+      window.removeEventListener('pagehide', gravar);
+    };
+  }, [
+    isOpen,
+    salvando,
+    chaveAtual,
+    bicoId,
+    funcionarioId,
+    data,
+    hora,
+    volumeAferido,
+    toleranciaConfigurada,
+    equipamento,
+    observacao,
+  ]);
 
   if (!isOpen || !afericao) return null;
 
@@ -93,6 +198,9 @@ export const ModalEditarAfericao: React.FC<ModalEditarAfericaoProps> = ({
       };
 
       await onSalvar(afericaoAtualizada);
+      limparRascunho(chaveAtual);
+      digitouRef.current = false;
+      setRascunhoEm(null);
       onClose();
     } catch (err) {
       console.error('Erro ao atualizar aferição:', err);
@@ -103,7 +211,15 @@ export const ModalEditarAfericao: React.FC<ModalEditarAfericaoProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+      onChangeCapture={() => {
+        digitouRef.current = true;
+      }}
+      onInputCapture={() => {
+        digitouRef.current = true;
+      }}
+    >
       <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -131,6 +247,9 @@ export const ModalEditarAfericao: React.FC<ModalEditarAfericaoProps> = ({
 
         {/* Formulário */}
         <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          {rascunhoEm !== null && (
+            <AvisoRascunhoRestaurado salvoEm={rascunhoEm} onDescartar={descartarRascunho} />
+          )}
           {/* Identificação do Bico e Responsável */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

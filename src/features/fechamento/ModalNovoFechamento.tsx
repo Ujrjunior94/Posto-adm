@@ -12,6 +12,13 @@ import {
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { formatarMoeda } from '../../utils/calculations';
 import {
+  chaveRascunho,
+  lerRascunho,
+  limparRascunho,
+  salvarRascunho,
+} from '../../utils/rascunhoFormulario';
+import { AvisoRascunhoRestaurado } from '../../components/AvisoRascunhoRestaurado';
+import {
   CamposEditadosBicoMap,
   encontrarFechamentoAnteriorSequencia,
   obterEncerranteDeFechamento,
@@ -56,6 +63,31 @@ interface ModalNovoFechamentoProps {
   onReload: () => void;
 }
 
+interface RascunhoFechamento {
+  abaAtiva: 'BICOS' | 'RECOLHIMENTO' | 'CONFERENCIA';
+  dataFechamento: string;
+  turno: string;
+  caixaId: string;
+  funcionarioId: string;
+  observacao: string;
+  outrasVendasPista: number;
+  itensBicos: ItemEncerranteBico[];
+  draftInputs: Record<string, string>;
+  camposEditados: CamposEditadosBicoMap;
+  usarEncerrantesAnteriores: boolean;
+  usarCadastroFallback: boolean;
+  toggleManualSequencia: boolean;
+  pix: number;
+  cartao: number;
+  nota: number;
+  deposito: number;
+  pixCnpj: number;
+  despesa: number;
+  despesaDescricao: string;
+  outros: number;
+  outrosDescricao: string;
+}
+
 export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   isOpen,
   onClose,
@@ -91,6 +123,52 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   const camposEditadosRef = useRef<CamposEditadosBicoMap>({});
   const sessaoAbertaRef = useRef<string>('');
   const toggleManualSequenciaRef = useRef<boolean>(false);
+  // Rascunho automático local: não perder o digitado ao bloquear/recarregar
+  const [rascunhoRestauradoEm, setRascunhoRestauradoEm] = useState<number | null>(null);
+  const digitouRef = useRef<boolean>(false);
+  const inicializadoRef = useRef<boolean>(false);
+  const baselineRef = useRef<RascunhoFechamento | null>(null);
+  const chaveRascunhoAtual = chaveRascunho(
+    'fechamento-caixa',
+    postoId,
+    userProfile?.uid,
+    fechamentoParaEditar ? `edit-${fechamentoParaEditar.id}` : 'novo'
+  );
+
+  const aplicarSnapshot = (snap: RascunhoFechamento) => {
+    setAbaAtiva(snap.abaAtiva || 'BICOS');
+    setDataFechamento(snap.dataFechamento);
+    setTurno(snap.turno);
+    setCaixaId(snap.caixaId);
+    setFuncionarioId(snap.funcionarioId);
+    setObservacao(snap.observacao || '');
+    setOutrasVendasPista(snap.outrasVendasPista || 0);
+    camposEditadosRef.current = snap.camposEditados || {};
+    toggleManualSequenciaRef.current = Boolean(snap.toggleManualSequencia);
+    setDraftInputs(snap.draftInputs || {});
+    setUsarEncerrantesAnteriores(Boolean(snap.usarEncerrantesAnteriores));
+    setUsarCadastroFallback(Boolean(snap.usarCadastroFallback));
+    setItensBicos(
+      ordenarEncerrantesBicosCrescente((snap.itensBicos || []).map((it) => recalcularItemEncerrante(it)))
+    );
+    setPix(snap.pix || 0);
+    setCartao(snap.cartao || 0);
+    setNota(snap.nota || 0);
+    setDeposito(snap.deposito || 0);
+    setPixCnpj(snap.pixCnpj || 0);
+    setDespesa(snap.despesa || 0);
+    setDespesaDescricao(snap.despesaDescricao || '');
+    setOutros(snap.outros || 0);
+    setOutrosDescricao(snap.outrosDescricao || '');
+  };
+
+  const descartarRascunho = () => {
+    limparRascunho(chaveRascunhoAtual);
+    digitouRef.current = false;
+    setRascunhoRestauradoEm(null);
+    setErroForm('');
+    if (baselineRef.current) aplicarSnapshot(baselineRef.current);
+  };
 
   const analiseSequencia = useMemo(
     () =>
@@ -121,6 +199,9 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       sessaoAbertaRef.current = '';
       camposEditadosRef.current = {};
       toggleManualSequenciaRef.current = false;
+      digitouRef.current = false;
+      inicializadoRef.current = false;
+      setRascunhoRestauradoEm(null);
       setDraftInputs({});
       setErroForm('');
       return;
@@ -131,6 +212,9 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     sessaoAbertaRef.current = chaveSessao;
     camposEditadosRef.current = {};
     toggleManualSequenciaRef.current = false;
+    digitouRef.current = false;
+    inicializadoRef.current = false;
+    setRascunhoRestauradoEm(null);
     setDraftInputs({});
     setErroForm('');
     setAbaAtiva('BICOS');
@@ -182,6 +266,37 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
       setDespesaDescricao(rec?.despesaDescricao || '');
       setOutros(rec?.outros || 0);
       setOutrosDescricao(rec?.outrosDescricao || '');
+
+      baselineRef.current = {
+        abaAtiva: 'BICOS',
+        dataFechamento: fechamentoParaEditar.data,
+        turno: fechamentoParaEditar.turno,
+        caixaId: fechamentoParaEditar.caixaId,
+        funcionarioId: fechamentoParaEditar.funcionarioId,
+        observacao: fechamentoParaEditar.observacao || '',
+        outrasVendasPista: fechamentoParaEditar.outrasVendasPista || 0,
+        itensBicos: bicosSalvosOrdenados.map((it) => recalcularItemEncerrante(it)),
+        draftInputs: {},
+        camposEditados: {},
+        usarEncerrantesAnteriores: false,
+        usarCadastroFallback: false,
+        toggleManualSequencia: false,
+        pix: rec?.pix || 0,
+        cartao: rec?.cartao || 0,
+        nota: rec?.nota || 0,
+        deposito: rec?.deposito || 0,
+        pixCnpj: rec?.pixCnpj || 0,
+        despesa: rec?.despesa || 0,
+        despesaDescricao: rec?.despesaDescricao || '',
+        outros: rec?.outros || 0,
+        outrosDescricao: rec?.outrosDescricao || '',
+      };
+      const rascunhoEdit = lerRascunho<RascunhoFechamento>(chaveRascunhoAtual);
+      if (rascunhoEdit) {
+        aplicarSnapshot(rascunhoEdit.dados);
+        setRascunhoRestauradoEm(rascunhoEdit.salvoEm);
+      }
+      inicializadoRef.current = true;
       return;
     }
 
@@ -217,19 +332,114 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
     setUsarEncerrantesAnteriores(usarPrevInicial);
     setUsarCadastroFallback(cadastroFallbackInicial);
 
-    setItensBicos(
-      sincronizarItensBicosDinamicamente({
-        itensAtuais: [],
-        bicosAtuais: bicos,
-        fechamentos,
-        camposEditados: camposEditadosRef.current,
-        modoEdicao: false,
-        fechamentoAnterior: seqInicial.fechamento,
-        usarEncerrantesAnteriores: usarPrevInicial,
-        usarCadastroComoFallback: cadastroFallbackInicial,
-      })
-    );
+    const itensIniciais = sincronizarItensBicosDinamicamente({
+      itensAtuais: [],
+      bicosAtuais: bicos,
+      fechamentos,
+      camposEditados: camposEditadosRef.current,
+      modoEdicao: false,
+      fechamentoAnterior: seqInicial.fechamento,
+      usarEncerrantesAnteriores: usarPrevInicial,
+      usarCadastroComoFallback: cadastroFallbackInicial,
+    });
+    setItensBicos(itensIniciais);
+
+    baselineRef.current = {
+      abaAtiva: 'BICOS',
+      dataFechamento: dataInicial,
+      turno: turnoInicial,
+      caixaId: caixaInicial,
+      funcionarioId: primeiroFunc?.id || '',
+      observacao: '',
+      outrasVendasPista: 0,
+      itensBicos: itensIniciais,
+      draftInputs: {},
+      camposEditados: {},
+      usarEncerrantesAnteriores: usarPrevInicial,
+      usarCadastroFallback: cadastroFallbackInicial,
+      toggleManualSequencia: false,
+      pix: 0,
+      cartao: 0,
+      nota: 0,
+      deposito: 0,
+      pixCnpj: 0,
+      despesa: 0,
+      despesaDescricao: '',
+      outros: 0,
+      outrosDescricao: '',
+    };
+    const rascunhoNovo = lerRascunho<RascunhoFechamento>(chaveRascunhoAtual);
+    if (rascunhoNovo) {
+      aplicarSnapshot(rascunhoNovo.dados);
+      setRascunhoRestauradoEm(rascunhoNovo.salvoEm);
+    }
+    inicializadoRef.current = true;
   }, [isOpen, fechamentoParaEditar]);
+
+  // Autosave do rascunho (debounce curto) + gravação imediata ao bloquear/sair da tela
+  useEffect(() => {
+    if (!isOpen || !inicializadoRef.current || !digitouRef.current || salvando) return;
+    const snapshot: RascunhoFechamento = {
+      abaAtiva,
+      dataFechamento,
+      turno,
+      caixaId,
+      funcionarioId,
+      observacao,
+      outrasVendasPista,
+      itensBicos,
+      draftInputs,
+      camposEditados: camposEditadosRef.current,
+      usarEncerrantesAnteriores,
+      usarCadastroFallback,
+      toggleManualSequencia: toggleManualSequenciaRef.current,
+      pix,
+      cartao,
+      nota,
+      deposito,
+      pixCnpj,
+      despesa,
+      despesaDescricao,
+      outros,
+      outrosDescricao,
+    };
+    const gravar = () => salvarRascunho(chaveRascunhoAtual, snapshot);
+    const timer = window.setTimeout(gravar, 400);
+    const aoOcultar = () => {
+      if (document.visibilityState === 'hidden') gravar();
+    };
+    document.addEventListener('visibilitychange', aoOcultar);
+    window.addEventListener('pagehide', gravar);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', aoOcultar);
+      window.removeEventListener('pagehide', gravar);
+    };
+  }, [
+    isOpen,
+    salvando,
+    chaveRascunhoAtual,
+    abaAtiva,
+    dataFechamento,
+    turno,
+    caixaId,
+    funcionarioId,
+    observacao,
+    outrasVendasPista,
+    itensBicos,
+    draftInputs,
+    usarEncerrantesAnteriores,
+    usarCadastroFallback,
+    pix,
+    cartao,
+    nota,
+    deposito,
+    pixCnpj,
+    despesa,
+    despesaDescricao,
+    outros,
+    outrosDescricao,
+  ]);
 
   // Quando data/turno/caixa mudam em um novo fechamento, atualiza a sugestão automática se o usuário não travou manualmente
   useEffect(() => {
@@ -622,6 +832,9 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
         }
       );
 
+      limparRascunho(chaveRascunhoAtual);
+      digitouRef.current = false;
+      setRascunhoRestauradoEm(null);
       onFechamentoSalvo(novoFechamento);
       await onReload();
       onClose();
@@ -640,7 +853,15 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onChangeCapture={() => {
+        digitouRef.current = true;
+      }}
+      onInputCapture={() => {
+        digitouRef.current = true;
+      }}
+    >
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in">
         {/* Cabeçalho do Modal */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
@@ -704,6 +925,9 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
 
         {/* Corpo com Scroll */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {rascunhoRestauradoEm !== null && (
+            <AvisoRascunhoRestaurado salvoEm={rascunhoRestauradoEm} onDescartar={descartarRascunho} />
+          )}
           {erroForm && (
             <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
