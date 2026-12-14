@@ -44,6 +44,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatarMoeda } from '../../utils/calculations';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import { PRECOS_PADRAO_COMBUSTIVEL, calcularPrecoEfetivoBico } from '../../utils/pricing';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -582,7 +583,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
 
     const agrupadoPorCombustivel = Array.from(conjuntoProdutosUnico).map((prod) => {
       const tanquesProd = tanquesFiltrados.filter((t) => t.produto === prod);
-      const bicosProd = bicosFiltrados.filter((b) => b.produto === prod);
+      const bicosProd = ordenarBicosCrescente(bicosFiltrados).filter((b) => b.produto === prod);
       const afericoesProd = afericoesFiltradas.filter((a) => a.produto === prod);
       const analisesProd = analisesFiltradas.filter((d) => d.produto === prod);
 
@@ -1744,7 +1745,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
         autoTable(doc, {
           startY: currentY,
           head: [['Bico', 'Bomba / Lado', 'Combustível', 'Status']],
-          body: bicos.map((b) => [
+          body: ordenarBicosCrescente(bicos).map((b) => [
             `Bico ${String(b.numero).padStart(2, '0')}`,
             `${b.bomba} (Lado ${b.lado})`,
             b.produto,
@@ -5355,7 +5356,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {bicos.map((b) => (
+                {ordenarBicosCrescente(bicos).map((b) => (
                   <tr key={b.id}>
                     <td className="py-2 px-3 font-bold">
                       Bico {String(b.numero).padStart(2, '0')} ({b.bomba} • Lado {b.lado})

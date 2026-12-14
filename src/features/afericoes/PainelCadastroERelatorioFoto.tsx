@@ -4,6 +4,7 @@ import { PostoSubcollectionRepository, registrarAuditoria } from '../../reposito
 import { useAuth } from '../../contexts/AuthContext';
 import { calcularAfericao, TOLERANCIA_DESVIO_PADRAO_L } from '../../utils/calculations';
 import { PRECOS_PADRAO_COMBUSTIVEL, formatarPrecoLitro } from '../../utils/pricing';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import { requisitarLeituraAfericaoOCR } from '../../services/geminiOcrService';
 import {
   Camera,
@@ -1536,7 +1537,7 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
                   className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                 >
                   <option value="TODOS">Todos os Bicos ({bicos.length})</option>
-                  {bicos.map((b) => (
+                  {ordenarBicosCrescente(bicos).map((b) => (
                     <option key={b.id} value={b.id}>
                       Bico {b.numero} — {b.produto}
                     </option>

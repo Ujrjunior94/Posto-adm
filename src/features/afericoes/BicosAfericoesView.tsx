@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Bico, Afericao, Funcionario, Tanque } from '../../types';
 import { PostoSubcollectionRepository, registrarAuditoria } from '../../repositories/firestoreRepository';
 import { useAuth } from '../../contexts/AuthContext';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import {
   calcularAfericao,
   TOLERANCIA_DESVIO_PADRAO_L,
@@ -351,7 +352,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
 
   // Bicos filtrados para a visão de preços
   const bicosFiltrados = useMemo(() => {
-    return bicos.filter((b) => {
+    return ordenarBicosCrescente(bicos).filter((b) => {
       if (filtroProduto !== 'TODOS' && b.produto !== filtroProduto) return false;
       if (filtroDesconto === 'COM_DESCONTO' && !b.temDesconto) return false;
       if (filtroDesconto === 'SEM_DESCONTO' && b.temDesconto) return false;
@@ -2308,7 +2309,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                     onChange={(e) => setBicoId(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                   >
-                    {bicos.map((b) => (
+                    {ordenarBicosCrescente(bicos).map((b) => (
                       <option key={b.id} value={b.id}>
                         Bico {b.numero} — {b.produto} ({b.bomba})
                       </option>

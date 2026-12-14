@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bico } from '../../types';
 import { calcularPrecoEfetivoBico, formatarPrecoLitro, PRECOS_PADRAO_COMBUSTIVEL } from '../../utils/pricing';
 import { DollarSign, Tag, Check, AlertCircle, X, Sparkles, Filter } from 'lucide-react';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 
 interface ModalAlternarPrecosLoteProps {
   isOpen: boolean;
@@ -22,7 +23,7 @@ export const ModalAlternarPrecosLote: React.FC<ModalAlternarPrecosLoteProps> = (
     produtosDisponiveis[0] || 'Gasolina Comum'
   );
 
-  const bicosFiltrados = bicos.filter((b) => b.produto === produtoSelecionado);
+  const bicosFiltrados = ordenarBicosCrescente(bicos).filter((b) => b.produto === produtoSelecionado);
 
   const precoPadraoProduto =
     PRECOS_PADRAO_COMBUSTIVEL[produtoSelecionado] ||

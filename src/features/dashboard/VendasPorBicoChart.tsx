@@ -18,6 +18,7 @@ import {
   Bico,
   ItemEncerranteBico,
 } from '../../types';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import {
   TrendingUp,
   Fuel,
@@ -77,7 +78,7 @@ export const VendasPorBicoChart: React.FC<VendasPorBicoChartProps> = ({
 
   // Lista normalizada de bicos ativos reais cadastrados na nuvem
   const bicosDisponiveis = useMemo(() => {
-    return bicos || [];
+    return ordenarBicosCrescente(bicos || []);
   }, [bicos]);
 
   // Produtos únicos disponíveis nos bicos

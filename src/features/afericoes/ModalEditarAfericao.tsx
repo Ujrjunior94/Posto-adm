@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Afericao, Bico, Funcionario } from '../../types';
 import { calcularAfericao, TOLERANCIA_DESVIO_PADRAO_L } from '../../utils/calculations';
+import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
 import { DesvioAfericaoGauge } from './DesvioAfericaoGauge';
 import {
   X,
@@ -141,7 +142,7 @@ export const ModalEditarAfericao: React.FC<ModalEditarAfericaoProps> = ({
                 onChange={(e) => setBicoId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
               >
-                {bicos.map((b) => (
+                {ordenarBicosCrescente(bicos).map((b) => (
                   <option key={b.id} value={b.id}>
                     Bico {b.numero} ({b.bomba} • Lado {b.lado}) — {b.produto}
                   </option>

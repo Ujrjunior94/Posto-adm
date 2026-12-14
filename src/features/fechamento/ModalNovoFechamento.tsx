@@ -946,6 +946,12 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
 
                         const leituraInvalida =
                           item.encerranteFinal > 0 && item.encerranteFinal < item.encerranteInicial;
+                        const encerranteAnteriorBico = analiseSequencia.fechamento
+                          ? obterEncerranteDeFechamento(
+                              { id: item.bicoId, numero: item.numeroBico } as Bico,
+                              analiseSequencia.fechamento
+                            )
+                          : 0;
 
                         return (
                           <tr
@@ -982,6 +988,17 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                                 onBlur={() => handleFinalizarEdicaoCampoBico(item.bicoId, 'encerranteInicial')}
                                 className="w-full px-2 py-1 border border-slate-300 rounded text-xs font-mono bg-slate-50"
                               />
+                              {usarEncerrantesAnteriores && analiseSequencia.fechamento && (
+                                <div
+                                  className={`text-[10px] font-semibold mt-0.5 ${
+                                    encerranteAnteriorBico > 0 ? 'text-emerald-700' : 'text-amber-700'
+                                  }`}
+                                >
+                                  {encerranteAnteriorBico > 0
+                                    ? 'Veio do fechamento anterior'
+                                    : 'Sem leitura no fechamento anterior — confira'}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-3">
                               <input
