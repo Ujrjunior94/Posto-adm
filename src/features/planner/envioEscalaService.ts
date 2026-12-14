@@ -86,7 +86,9 @@ export function montarMensagemEscalaIndividual(params: DadosEnvioEscalaIndividua
         new Date(Number(ano), Number(mes) - 1, Number(dia))
       );
 
-      if (reg.status === 'FOLGA') {
+      if (reg.status === 'FOLGA_COMPENSATORIA') {
+        linhas.push(`• ${dataBr} (${dow}): *FOLGA COMPENSATÓRIA (feriado)*`);
+      } else if (reg.status === 'FOLGA') {
         linhas.push(`• ${dataBr} (${dow}): *FOLGA*`);
       } else if (reg.status === 'FERIAS') {
         linhas.push(`• ${dataBr} (${dow}): *FÉRIAS*`);

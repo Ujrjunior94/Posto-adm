@@ -30,10 +30,18 @@ export const TURNOS_PADRAO_POSTO: TurnoCadastrado[] = [
   {
     id: 'Turno Horista',
     sigla: 'HOR',
-    nomeCurto: 'Turno Horista',
-    inicio: '08:00',
-    fim: '14:00',
+    nomeCurto: 'Turno Horista (09h - 18h)',
+    inicio: '09:00',
+    fim: '18:00',
     corBadge: 'bg-teal-100 text-teal-900 border-teal-300',
+  },
+  {
+    id: 'Turno 3 - Noite (22h - 06h)',
+    sigla: 'T3',
+    nomeCurto: 'Turno 3 (Noite)',
+    inicio: '22:00',
+    fim: '06:00',
+    corBadge: 'bg-violet-100 text-violet-900 border-violet-300',
   },
   {
     id: 'Turno ADM (08h - 17h)',
@@ -135,7 +143,10 @@ export interface RespostaBrutaIA {
     horarioFim?: string | null;
     turnoTexto?: string | null;
     rawShiftText?: string | null;
+    status?: string | null;
+    diaSemana?: string | null;
     isFolga?: boolean;
+    folgaComAsterisco?: boolean;
     turma?: 'IMPAR' | 'PAR' | null;
     ala?: 'GASOLINA' | 'DIESEL' | null;
     confiancaNome?: number;
@@ -176,6 +187,10 @@ export interface RegistroImportadoReconhecido {
   confiancaTurma?: number;
   confiancaAla?: number;
   camposIncertos?: CampoIncertoRevisao[];
+  /** FOLGA* lida na foto: folga com marcação cujo significado não foi explicado. */
+  folgaComAsterisco?: boolean;
+  diaSemanaLido?: string | null;
+  alertaData?: string | null;
 }
 
 export interface ResultadoImportacaoEscala {
@@ -188,6 +203,7 @@ export interface ResultadoImportacaoEscala {
   totalRevisao: number;
   totalNaoIdentificados: number;
   totalProntosParaImportar: number;
+  avisosDocumento?: string[];
   qualidade?: {
     ilegivel: boolean;
     motivoIlegibilidade?: string;
@@ -218,6 +234,15 @@ export function normalizeName(str: string): string {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function distanciaEdicao(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return dp[a.length][b.length];
 }
 
 // ============================================================================
@@ -296,6 +321,23 @@ export function resolveEmployee(
     } else if (tokensLido.length === 1 && tokensF.length > 0 && tokensF[0] === tokensLido[0]) {
       // Mesmo primeiro nome
       candidatos.push(f);
+    } else if (
+      tokensLido.length === 1 &&
+      tokensF.length > 0 &&
+      ((tokensLido[0].length >= 3 && tokensF[0].startsWith(tokensLido[0])) ||
+        // Grafia levemente diferente na foto (ex.: ROBSOM -> Robson), só 1 edição
+        (tokensLido[0].length >= 5 && distanciaEdicao(tokensLido[0], tokensF[0]) <= 1))
+    ) {
+      candidatos.push(f);
+    } else if (
+      tokensLido.length >= 2 &&
+      tokensF.length >= 2 &&
+      tokensLido[0] === tokensF[0] &&
+      tokensLido[1].length === 1 &&
+      tokensF[1].startsWith(tokensLido[1])
+    ) {
+      // Nome + inicial do sobrenome (ex.: "João S.")
+      candidatos.push(f);
     }
   }
 
@@ -369,32 +411,35 @@ export function resolveShift(
   }
 
   // 1. Folgas operacionais e DSR
+  const temAsterisco = raw.includes('*');
   if (
     norm === 's' ||
     norm === 'folga' ||
+    norm === 'fol' ||
     norm === 'f' ||
     norm === 'dsr' ||
     norm === 'off' ||
     norm === 'descanso' ||
-    norm === 'folga 6x1' ||
-    norm === 'folga semanal' ||
+    norm.startsWith('folga ') ||
     norm === 'd'
   ) {
     return {
       status: 'MATCH',
-      shiftId: 'FOLGA',
-      shiftName: 'Folga',
-      shiftSigla: 'S',
+      shiftId: temAsterisco ? 'FOLGA_COMPENSATORIA' : 'FOLGA',
+      shiftName: temAsterisco ? 'Folga compensatória' : 'Folga',
+      shiftSigla: temAsterisco ? 'FOL*' : 'S',
       isFolga: true,
       horarioInicio: '00:00',
       horarioFim: '00:00',
       confidence: 0.99,
-      observation: 'Folga / DSR reconhecido.',
+      observation: temAsterisco
+        ? 'FOLGA* reconhecida: folga compensatória por trabalhar feriado.'
+        : 'Folga / DSR reconhecido.',
     };
   }
 
   // 2. Férias, Atestado, Falta
-  if (norm === 'fe' || norm === 'ferias' || norm === 'fer') {
+  if (norm === 'fe' || norm === 'fer' || norm.includes('ferias')) {
     return {
       status: 'MATCH',
       shiftId: 'FERIAS',
@@ -527,7 +572,17 @@ export function resolveShift(
     };
   }
 
-  if ((norm.includes('22') && norm.includes('06')) || (norm.includes('22') && norm.includes('6'))) {
+  if (
+    norm === 't3' ||
+    norm === '3t' ||
+    norm === '3' ||
+    norm === 't03' ||
+    norm === 'noite' ||
+    norm === 'noturno' ||
+    norm.includes('turno 3') ||
+    norm.includes('3 turno') ||
+    (norm.includes('22') && (norm.includes('06') || norm.includes('6')))
+  ) {
     const t3 = shifts.find((t) => t.sigla === 'T3') || {
       id: 'Turno 3 - Noite (22h - 06h)',
       sigla: 'T3',
@@ -544,7 +599,7 @@ export function resolveShift(
       horarioInicio: t3.inicio,
       horarioFim: t3.fim,
       confidence: 0.92,
-      observation: `Horário 22h-06h associado ao ${t3.nomeCurto}.`,
+      observation: `Turno 3 Noite (${t3.inicio} às ${t3.fim}) validado com sucesso.`,
     };
   }
 
@@ -569,24 +624,34 @@ export function resolveShift(
     };
   }
 
-  if (norm.includes('hor') || norm.includes('horista') || (norm.includes('08') && norm.includes('14'))) {
+  if (
+    norm === 'hor' ||
+    norm.includes('horista') ||
+    (norm.includes('09') && norm.includes('18')) ||
+    (norm.includes('9') && norm.includes('18') && norm.length <= 8) ||
+    (norm.includes('08') && norm.includes('14'))
+  ) {
     const th = shifts.find((t) => t.sigla === 'HOR') || {
       id: 'Turno Horista',
       sigla: 'HOR',
-      nomeCurto: 'Turno Horista',
-      inicio: '08:00',
-      fim: '14:00',
+      nomeCurto: 'Turno Horista (09h - 18h)',
+      inicio: '09:00',
+      fim: '18:00',
     };
+    // Horário explícito na célula manda: 08-14 lido não vira 09-18 silenciosamente
+    const leu0814 = norm.includes('08') && norm.includes('14');
     return {
       status: 'MATCH',
       shiftId: th.id,
       shiftName: th.nomeCurto,
       shiftSigla: th.sigla,
       isFolga: false,
-      horarioInicio: th.inicio,
-      horarioFim: th.fim,
-      confidence: 0.92,
-      observation: `Horista associado ao ${th.nomeCurto}.`,
+      horarioInicio: leu0814 ? '08:00' : th.inicio,
+      horarioFim: leu0814 ? '14:00' : th.fim,
+      confidence: leu0814 ? 0.8 : 0.94,
+      observation: leu0814
+        ? 'Horista lido como 08h-14h na foto (padrão atual é 09h-18h) — conferir na revisão.'
+        : `Horista associado ao ${th.nomeCurto}.`,
     };
   }
 
@@ -666,11 +731,15 @@ export function resolveDay(
 // ============================================================================
 // VALIDADOR CENTRAL DO REGISTRO (REGRA 7 & 21: NUNCA CONFIAR NA IA)
 // ============================================================================
+const DIAS_SEMANA_ABREV = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+
 export function validateRecord(
   rec: Partial<RegistroImportadoReconhecido>,
   employees: Funcionario[],
   shifts: TurnoCadastrado[] = TURNOS_PADRAO_POSTO,
-  totalDaysInMonth: number
+  totalDaysInMonth: number,
+  month?: number,
+  year?: number
 ): RegistroImportadoReconhecido {
   const dayRes = resolveDay(rec.day, rec.columnIndex || 0, [], totalDaysInMonth);
   const empRes = resolveEmployee(rec.employeeName || rec.rawEmployeeText, employees);
@@ -702,14 +771,27 @@ export function validateRecord(
   let horarioInicio = rec.horarioInicio || '00:00';
   let horarioFim = rec.horarioFim || '00:00';
 
-  if (rec.shiftId === 'FOLGA' || rec.isFolga) {
-    finalShiftId = 'FOLGA';
-    finalShiftName = 'Folga';
-    finalShiftSigla = 'S';
+  const textoTurnoNorm = normalizeName(rec.rawShiftText || rec.shiftName || '');
+  if (rec.shiftId === 'FERIAS' || textoTurnoNorm.includes('ferias') || textoTurnoNorm === 'fe' || textoTurnoNorm === 'fer') {
+    // Férias é estado distinto: nunca vira folga, mesmo se a IA marcou isFolga
+    finalShiftId = 'FERIAS';
+    finalShiftName = 'Férias';
+    finalShiftSigla = 'FE';
+    isFolga = false;
+    horarioInicio = '00:00';
+    horarioFim = '00:00';
+  } else if (rec.shiftId === 'FOLGA' || rec.shiftId === 'FOLGA_COMPENSATORIA' || rec.isFolga) {
+    const compensatoria =
+      rec.shiftId === 'FOLGA_COMPENSATORIA' ||
+      Boolean(rec.folgaComAsterisco) ||
+      String(rec.rawShiftText || '').includes('*');
+    finalShiftId = compensatoria ? 'FOLGA_COMPENSATORIA' : 'FOLGA';
+    finalShiftName = compensatoria ? 'Folga compensatória' : 'Folga';
+    finalShiftSigla = compensatoria ? 'FOL*' : 'S';
     isFolga = true;
     horarioInicio = '00:00';
     horarioFim = '00:00';
-  } else if (rec.shiftId === 'FERIAS') {
+  } else if (rec.shiftId === 'FERIAS_X') {
     finalShiftId = 'FERIAS';
     finalShiftName = 'Férias';
     finalShiftSigla = 'FE';
@@ -739,8 +821,9 @@ export function validateRecord(
       finalShiftId = byShiftId.id;
       finalShiftName = byShiftId.nomeCurto;
       finalShiftSigla = byShiftId.sigla;
-      horarioInicio = rec.isCustomManual && rec.horarioInicio ? rec.horarioInicio : byShiftId.inicio;
-      horarioFim = rec.isCustomManual && rec.horarioFim ? rec.horarioFim : byShiftId.fim;
+      horarioInicio =
+        rec.horarioInicio && rec.horarioInicio !== '00:00' ? rec.horarioInicio : byShiftId.inicio;
+      horarioFim = rec.horarioFim && rec.horarioFim !== '00:00' ? rec.horarioFim : byShiftId.fim;
     }
   } else if (shiftRes.status === 'MATCH') {
     finalShiftId = shiftRes.shiftId;
@@ -832,6 +915,31 @@ export function validateRecord(
     status = 'REVISAO';
   }
 
+  const folgaComAsterisco = Boolean(
+    rec.folgaComAsterisco || (isFolga && String(rec.rawShiftText || '').includes('*'))
+  );
+  if (folgaComAsterisco && isFolga) {
+    obsList.push('FOLGA*: folga compensatória por trabalhar feriado.');
+  }
+
+  if (rec.alertaData) {
+    if (status === 'CONFIRMADO') status = 'REVISAO';
+    obsList.push(rec.alertaData);
+    if (!camposIncertos.includes('dia')) camposIncertos.push('dia');
+  }
+
+  const diaSemanaLido = rec.diaSemanaLido ? normalizeName(rec.diaSemanaLido).slice(0, 3) : null;
+  if (diaSemanaLido && month && year && dayRes.valid) {
+    const esperado = DIAS_SEMANA_ABREV[new Date(year, month - 1, dayRes.day).getDay()];
+    if (DIAS_SEMANA_ABREV.includes(diaSemanaLido) && diaSemanaLido !== esperado) {
+      if (status === 'CONFIRMADO') status = 'REVISAO';
+      obsList.push(
+        `Dia da semana lido (${diaSemanaLido.toUpperCase()}) não bate com ${String(dayRes.day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year} (${esperado.toUpperCase()}). Conferir a data.`
+      );
+      if (!camposIncertos.includes('dia')) camposIncertos.push('dia');
+    }
+  }
+
   if (status === 'CONFIRMADO' && camposIncertos.length > 0) {
     status = 'REVISAO';
     obsList.push('Campos com baixa confiança na leitura da foto — verificar antes de confirmar.');
@@ -864,7 +972,55 @@ export function validateRecord(
     confiancaTurma,
     confiancaAla,
     camposIncertos,
+    folgaComAsterisco,
+    diaSemanaLido: rec.diaSemanaLido ?? null,
+    alertaData: rec.alertaData ?? null,
   };
+}
+
+/**
+ * Extrai dia do mês de formatos lidos na foto: 5, "05", "TER 01", "05/12",
+ * "05/12/2026", "2026-12-05". Se mês/ano lidos divergirem do mês selecionado,
+ * retorna alerta (nunca troca o mês silenciosamente).
+ */
+export function extrairDiaEAlertaData(
+  diaBruto: any,
+  dataBruta: any,
+  month: number,
+  year: number
+): { dia?: number; alertaData: string | null; diaSemanaLido: string | null } {
+  let dia: number | undefined;
+  let mesLido: number | undefined;
+  let anoLido: number | undefined;
+  let diaSemanaLido: string | null = null;
+
+  const textos = [diaBruto, dataBruta].filter((v) => v !== null && v !== undefined && v !== '');
+  for (const bruto of textos) {
+    if (typeof bruto === 'number' && Number.isFinite(bruto)) {
+      if (dia === undefined) dia = bruto;
+      continue;
+    }
+    const texto = String(bruto).trim();
+    const semana = texto.match(/\b(dom|seg|ter|qua|qui|sex|s[áa]b)\b/i);
+    if (semana && !diaSemanaLido) diaSemanaLido = semana[1];
+    const iso = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    const br = texto.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+    if (iso) {
+      anoLido = parseInt(iso[1], 10); mesLido = parseInt(iso[2], 10); dia = parseInt(iso[3], 10);
+    } else if (br) {
+      dia = parseInt(br[1], 10); mesLido = parseInt(br[2], 10);
+      if (br[3]) anoLido = br[3].length === 2 ? 2000 + parseInt(br[3], 10) : parseInt(br[3], 10);
+    } else if (dia === undefined) {
+      const numero = texto.match(/\b(\d{1,2})\b/);
+      if (numero) dia = parseInt(numero[1], 10);
+    }
+  }
+
+  let alertaData: string | null = null;
+  if ((mesLido !== undefined && mesLido !== month) || (anoLido !== undefined && anoLido !== year)) {
+    alertaData = `Data lida na foto (${String(dia ?? '?').padStart(2, '0')}/${String(mesLido ?? month).padStart(2, '0')}/${anoLido ?? year}) diverge do mês selecionado (${String(month).padStart(2, '0')}/${year}). Conferir antes de salvar.`;
+  }
+  return { dia, alertaData, diaSemanaLido };
 }
 
 // ============================================================================
@@ -884,22 +1040,26 @@ export function processarLeituraBrutaParaValidacao(
   if (Array.isArray(respostaIA?.registrosExtraidos) && respostaIA.registrosExtraidos.length > 0) {
     respostaIA.registrosExtraidos.forEach((item: any, idx: number) => {
       const rawNome = String(item.nomeOriginal ?? item.nomeFuncionario ?? '').trim();
-      const rawHorarioText = item.isFolga
+      const statusLido = normalizeName(item.status || '');
+      const textoCelula = String(
+        item.rawShiftText ??
+          item.turnoTexto ??
+          (item.horarioInicio && item.horarioFim ? `${item.horarioInicio}-${item.horarioFim}` : '')
+      ).trim();
+      const ehFerias =
+        statusLido.includes('ferias') || normalizeName(textoCelula).includes('ferias');
+      const rawHorarioText = ehFerias
+        ? textoCelula || 'FÉRIAS'
+        : item.isFolga && !textoCelula
         ? 'FOLGA'
-        : String(
-            item.rawShiftText ??
-              item.turnoTexto ??
-              (item.horarioInicio && item.horarioFim ? `${item.horarioInicio}-${item.horarioFim}` : '')
-          ).trim();
+        : textoCelula;
 
-      let parsedDia: number | string | undefined;
-      if (typeof item.dia === 'number' && !isNaN(item.dia)) {
-        parsedDia = item.dia;
-      } else if (typeof item.dia === 'string' && /^\d{1,2}$/.test(item.dia.trim())) {
-        parsedDia = parseInt(item.dia.trim(), 10);
-      } else if (typeof item.data === 'string' && /^\d{4}-\d{2}-(\d{2})$/.test(item.data.trim())) {
-        parsedDia = parseInt(item.data.trim().slice(8, 10), 10);
-      }
+      const { dia: parsedDia, alertaData, diaSemanaLido } = extrairDiaEAlertaData(
+        item.dia,
+        item.data,
+        month,
+        year
+      );
 
       const partialRec: Partial<RegistroImportadoReconhecido> = {
         id: `ext-${idx}-${parsedDia ?? 'x'}`,
@@ -908,7 +1068,10 @@ export function processarLeituraBrutaParaValidacao(
         rawEmployeeText: rawNome,
         rawShiftText: rawHorarioText,
         day: parsedDia as any,
-        isFolga: Boolean(item.isFolga),
+        isFolga: ehFerias ? false : Boolean(item.isFolga),
+        folgaComAsterisco: Boolean(item.folgaComAsterisco || rawHorarioText.includes('*')),
+        diaSemanaLido: item.diaSemana || diaSemanaLido,
+        alertaData,
         horarioInicio: item.horarioInicio || undefined,
         horarioFim: item.horarioFim || undefined,
         turma: item.turma === 'IMPAR' || item.turma === 'PAR' ? item.turma : null,
@@ -925,7 +1088,7 @@ export function processarLeituraBrutaParaValidacao(
             ? (item.confiancaNome + item.confiancaHorario) / 2
             : 0.9,
       };
-      const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+      const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth, month, year);
       recordsValidados.push(validado);
     });
   } else if (respostaIA?.grid?.rows && Array.isArray(respostaIA.grid.rows)) {
@@ -938,7 +1101,9 @@ export function processarLeituraBrutaParaValidacao(
       dayCells.forEach((dCell: any, cIdx: number) => {
         const rawShift = String(dCell.rawText || '').trim();
         const colIndex = typeof dCell.columnIndex === 'number' ? dCell.columnIndex : cIdx + 1;
-        const dayNum = typeof dCell.day === 'number' ? dCell.day : colIndex;
+        const cabecalho = headers[colIndex] || headers[cIdx] || '';
+        const extraido = extrairDiaEAlertaData(dCell.day ?? cabecalho, dCell.data, month, year);
+        const dayNum = extraido.dia ?? colIndex;
 
         const partialRec: Partial<RegistroImportadoReconhecido> = {
           id: `row-${rIdx}-col-${colIndex}`,
@@ -947,12 +1112,15 @@ export function processarLeituraBrutaParaValidacao(
           rawEmployeeText: rawNome,
           rawShiftText: rawShift,
           day: dayNum,
+          folgaComAsterisco: rawShift.includes('*'),
+          diaSemanaLido: dCell.diaSemana || extraido.diaSemanaLido,
+          alertaData: extraido.alertaData,
           confidence: dCell.confidence || 0.9,
           confiancaNome: row.employeeCell?.confidence,
           confiancaHorario: dCell.confidence,
         };
 
-        const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+        const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth, month, year);
         recordsValidados.push(validado);
       });
     });
@@ -987,7 +1155,7 @@ export function processarLeituraBrutaParaValidacao(
           confiancaNome: entry.empConf,
           confiancaHorario: cCell.confidence,
         };
-        const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+        const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth, month, year);
         recordsValidados.push(validado);
       });
     });
@@ -1012,7 +1180,7 @@ export function processarLeituraBrutaParaValidacao(
             turma: colab.turma === 'IMPAR' || colab.turma === 'PAR' ? colab.turma : null,
             ala: colab.ala === 'GASOLINA' || colab.ala === 'DIESEL' ? colab.ala : null,
           };
-          const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+          const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth, month, year);
           recordsValidados.push(validado);
         });
       } else {
@@ -1031,11 +1199,41 @@ export function processarLeituraBrutaParaValidacao(
             turma: colab.turma === 'IMPAR' || colab.turma === 'PAR' ? colab.turma : null,
             ala: colab.ala === 'GASOLINA' || colab.ala === 'DIESEL' ? colab.ala : null,
           };
-          const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth);
+          const validado = validateRecord(partialRec, employees, shifts, totalDaysInMonth, month, year);
           recordsValidados.push(validado);
         }
       }
     });
+  }
+
+  // Duplicados funcionário+dia: sinaliza os dois para revisão (nunca escolhe um)
+  const chavesVistas = new Map<string, RegistroImportadoReconhecido[]>();
+  recordsValidados.forEach((r) => {
+    const chave = `${r.employeeId || normalizeName(r.rawEmployeeText)}|${r.day}`;
+    chavesVistas.set(chave, [...(chavesVistas.get(chave) || []), r]);
+  });
+  chavesVistas.forEach((grupo) => {
+    if (grupo.length > 1) {
+      grupo.forEach((r) => {
+        r.status = r.status === 'NAO_IDENTIFICADO' ? r.status : 'REVISAO';
+        r.observation = `${r.observation} Registro duplicado para o mesmo funcionário no dia ${r.day} — manter só um.`.trim();
+      });
+    }
+  });
+  recordsValidados.sort(
+    (a, b) => a.day - b.day || a.employeeName.localeCompare(b.employeeName, 'pt-BR')
+  );
+
+  const avisosDocumento: string[] = [];
+  const docMes = Number(respostaIA?.document?.month);
+  const docAno = Number(respostaIA?.document?.year);
+  if (
+    (Number.isFinite(docMes) && docMes >= 1 && docMes <= 12 && docMes !== month) ||
+    (Number.isFinite(docAno) && docAno > 2000 && docAno !== year)
+  ) {
+    avisosDocumento.push(
+      `A foto parece ser de ${String(docMes || month).padStart(2, '0')}/${docAno || year}, mas o mês selecionado é ${String(month).padStart(2, '0')}/${year}. Confira o mês antes de salvar.`
+    );
   }
 
   const totalReconhecidos = recordsValidados.length;
@@ -1054,6 +1252,7 @@ export function processarLeituraBrutaParaValidacao(
     totalRevisao,
     totalNaoIdentificados,
     totalProntosParaImportar,
+    avisosDocumento,
     qualidade: respostaIA?.qualidade
       ? {
           ilegivel: Boolean(respostaIA.qualidade.ilegivel),

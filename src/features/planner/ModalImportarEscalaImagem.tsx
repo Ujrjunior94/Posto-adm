@@ -65,8 +65,150 @@ const PRESETS_HORARIO = [
   { label: 'T2 Tarde (14:00–22:00)', inicio: '14:00', fim: '22:00' },
   { label: 'T3 Noite (22:00–06:00)', inicio: '22:00', fim: '06:00' },
   { label: 'ADM (08:00–17:00)', inicio: '08:00', fim: '17:00' },
-  { label: 'Horista (08:00–14:00)', inicio: '08:00', fim: '14:00' },
+  { label: 'Horista (09:00–18:00)', inicio: '09:00', fim: '18:00' },
 ];
+
+
+// Grade dia x funcionário da revisão: simples, colorida e editável célula a célula.
+const OPCOES_GRADE = [
+  { valor: 'T1', rotulo: 'T1', classe: 'bg-sky-200 text-sky-950' },
+  { valor: 'HOR', rotulo: 'HOR.', classe: 'bg-emerald-200 text-emerald-950' },
+  { valor: 'T2', rotulo: 'T2', classe: 'bg-amber-200 text-amber-950' },
+  { valor: 'T3', rotulo: 'T3', classe: 'bg-violet-200 text-violet-950' },
+  { valor: 'FOLGA', rotulo: 'FOLGA', classe: 'bg-yellow-200 text-yellow-950' },
+  { valor: 'FOLGA_COMPENSATORIA', rotulo: 'FOLGA*', classe: 'bg-orange-300 text-orange-950' },
+  { valor: 'FERIAS', rotulo: 'FÉRIAS', classe: 'bg-rose-200 text-rose-950' },
+] as const;
+
+function valorGrade(rec: RegistroImportadoReconhecido): string {
+  if (rec.shiftId === 'FERIAS') return 'FERIAS';
+  if (rec.shiftId === 'FOLGA_COMPENSATORIA' || rec.folgaComAsterisco) return 'FOLGA_COMPENSATORIA';
+  if (rec.isFolga || rec.shiftId === 'FOLGA') return 'FOLGA';
+  const sigla = (rec.shiftSigla || '').toUpperCase();
+  if (sigla === 'HOR') return 'HOR';
+  if (['T1', 'T2', 'T3'].includes(sigla)) return sigla;
+  if (rec.horarioInicio === '06:00' && rec.horarioFim === '14:00') return 'T1';
+  if (rec.horarioInicio === '14:00' && rec.horarioFim === '22:00') return 'T2';
+  if (rec.horarioInicio === '22:00') return 'T3';
+  if (rec.horarioInicio === '09:00' && rec.horarioFim === '18:00') return 'HOR';
+  return '';
+}
+
+const GradeRevisaoEscala: React.FC<{
+  registros: RegistroImportadoReconhecido[];
+  funcionarios: Funcionario[];
+  year: number;
+  month: number;
+  totalDiasMes: number;
+  onAtualizar: (id: string, patch: Partial<RegistroImportadoReconhecido>) => void;
+}> = ({ registros, funcionarios, year, month, totalDiasMes, onAtualizar }) => {
+  const dias = Array.from({ length: totalDiasMes }, (_, i) => i + 1);
+  const semana = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+  // Linhas: funcionários cadastrados presentes na leitura + não identificados
+  const linhas = useMemo(() => {
+    const ids = new Set(registros.map((r) => r.employeeId).filter(Boolean) as string[]);
+    const base = funcionarios
+      .filter((f) => ids.has(f.id))
+      .map((f) => ({ chave: f.id, nome: f.nome, employeeId: f.id as string | null }));
+    const semCadastro = Array.from(
+      new Set(registros.filter((r) => !r.employeeId).map((r) => r.rawEmployeeText || r.employeeName))
+    ).map((nome) => ({ chave: `sem-${nome}`, nome: `${nome} (?)`, employeeId: null }));
+    return [...base, ...semCadastro];
+  }, [registros, funcionarios]);
+
+  const aplicar = (rec: RegistroImportadoReconhecido, valor: string) => {
+    if (valor === 'FOLGA' || valor === 'FOLGA_COMPENSATORIA') {
+      onAtualizar(rec.id, {
+        isFolga: true,
+        shiftId: valor,
+        rawShiftText: valor === 'FOLGA_COMPENSATORIA' ? 'FOLGA*' : 'FOLGA',
+        horarioInicio: '00:00',
+        horarioFim: '00:00',
+        folgaComAsterisco: valor === 'FOLGA_COMPENSATORIA',
+      });
+    } else if (valor === 'FERIAS') {
+      onAtualizar(rec.id, { isFolga: false, shiftId: 'FERIAS', rawShiftText: 'FÉRIAS', horarioInicio: '00:00', horarioFim: '00:00' });
+    } else {
+      const turno = TURNOS_PADRAO_POSTO.find((t) => t.sigla === valor);
+      if (turno) {
+        onAtualizar(rec.id, {
+          isFolga: false,
+          shiftId: turno.id,
+          shiftName: turno.nomeCurto,
+          rawShiftText: valor,
+          horarioInicio: turno.inicio,
+          horarioFim: turno.fim,
+          folgaComAsterisco: false,
+        });
+      }
+    }
+  };
+
+  if (linhas.length === 0) return null;
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+      <table className="border-collapse text-[11px] min-w-full">
+        <thead>
+          <tr>
+            <th className="sticky left-0 bg-slate-900 text-white px-2 py-2 text-left z-10">DIA</th>
+            {linhas.map((l) => (
+              <th key={l.chave} className="bg-slate-900 text-white px-1 py-2 font-extrabold whitespace-nowrap">
+                {l.nome.split(' ')[0].toUpperCase()}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {dias.map((dia) => {
+            const dow = new Date(year, month - 1, dia).getDay();
+            return (
+              <tr key={dia} className={dow === 0 ? 'bg-slate-50' : ''}>
+                <td className="sticky left-0 bg-slate-100 px-2 py-1 font-bold whitespace-nowrap z-10">
+                  {semana[dow]} {String(dia).padStart(2, '0')}
+                </td>
+                {linhas.map((l) => {
+                  const rec = registros.find(
+                    (r) =>
+                      r.day === dia &&
+                      (l.employeeId ? r.employeeId === l.employeeId : !r.employeeId && (r.rawEmployeeText || r.employeeName) === l.nome.replace(' (?)', ''))
+                  );
+                  if (!rec) return <td key={l.chave} className="px-1 py-1 text-center text-slate-300">·</td>;
+                  const valor = valorGrade(rec);
+                  const opcao = OPCOES_GRADE.find((o) => o.valor === valor);
+                  const precisaVerificar = rec.status !== 'CONFIRMADO' || Boolean(rec.camposIncertos?.length);
+                  return (
+                    <td key={l.chave} className="px-0.5 py-0.5">
+                      <select
+                        aria-label={`${l.nome} dia ${dia}`}
+                        title={rec.observation}
+                        value={valor}
+                        onChange={(e) => aplicar(rec, e.target.value)}
+                        className={`w-full min-w-[58px] min-h-[36px] rounded-md px-1 font-extrabold text-center cursor-pointer ${
+                          opcao ? opcao.classe : 'bg-red-100 text-red-900'
+                        } ${precisaVerificar ? 'ring-2 ring-amber-500' : ''}`}
+                      >
+                        {!valor && <option value="">{rec.rawShiftText || '?'}</option>}
+                        {OPCOES_GRADE.map((o) => (
+                          <option key={o.valor} value={o.valor}>
+                            {o.rotulo}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="px-3 py-2 text-[11px] text-slate-500">
+        T1 06–14h • HOR. 09–18h • T2 14–22h • T3 22–06h • célula com contorno amarelo = verificar leitura
+        FOLGA* = folga compensatória por feriado. Correções aqui valem para a lista detalhada.
+      </p>
+    </div>
+  );
+};
 
 export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps> = ({
   isOpen,
@@ -105,6 +247,8 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
   // Registros na tela de revisão editável
   const [registros, setRegistros] = useState<RegistroImportadoReconhecido[]>([]);
   const [filtroStatus, setFiltroStatus] = useState<'TODOS' | 'VERIFICAR' | 'ERROS' | 'CONFIRMADOS'>('TODOS');
+  const [modoRevisao, setModoRevisao] = useState<'LISTA' | 'GRADE'>('GRADE');
+  const [avisosDocumento, setAvisosDocumento] = useState<string[]>([]);
   const [buscaFuncionario, setBuscaFuncionario] = useState('');
   const [salvandoNoPlanner, setSalvandoNoPlanner] = useState(false);
   const [erroSalvar, setErroSalvar] = useState<string>('');
@@ -305,6 +449,7 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
       }
 
       setRegistros(validacao.records);
+      setAvisosDocumento(validacao.avisosDocumento || []);
       setEtapa('REVISAO');
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
@@ -457,7 +602,9 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
           registrosNovosIds.push(idFinal);
         }
 
-        const statusEscala: EscalaStatus = rec.isFolga
+        const statusEscala: EscalaStatus = rec.shiftId === 'FOLGA_COMPENSATORIA'
+          ? 'FOLGA_COMPENSATORIA'
+          : rec.isFolga
           ? 'FOLGA'
           : rec.shiftId === 'FERIAS'
           ? 'FERIAS'
@@ -467,8 +614,12 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
           ? 'AUSENTE'
           : 'TRABALHO';
 
-        const turnoNome = rec.isFolga
+        const turnoNome = rec.shiftId === 'FOLGA_COMPENSATORIA'
+          ? 'Folga compensatória'
+          : rec.isFolga
           ? 'Folga'
+          : rec.shiftId === 'FERIAS'
+          ? 'Férias'
           : `${rec.horarioInicio} - ${rec.horarioFim}`;
 
         registrosParaGravar.push({
@@ -483,7 +634,8 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
           status: statusEscala,
           ala: rec.ala || undefined,
           turma: rec.turma || undefined,
-          observacao: `Importado via foto (${motorUtilizado})`,
+          observacao: `Importado via foto (${motorUtilizado})${rec.folgaComAsterisco ? ' — FOLGA* (folga compensatória por feriado)' : ''}`,
+          codigoOriginal: rec.rawShiftText || undefined,
           criadoEm: existentePrincipal?.criadoEm || agoraIso,
           atualizadoEm: agoraIso,
         });
@@ -903,6 +1055,50 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
                 </div>
               )}
 
+              {avisosDocumento.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-red-50 border-2 border-red-300 text-red-950 text-xs font-semibold space-y-1">
+                  {avisosDocumento.map((aviso, i) => (
+                    <p key={i}>⚠ {aviso}</p>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'GRADE', label: 'Grade do mês' },
+                    { id: 'LISTA', label: 'Lista detalhada' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setModoRevisao(m.id)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      modoRevisao === m.id
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                <span className="text-[11px] text-slate-500">
+                  Toque numa célula da grade para corrigir antes de salvar. Nada salva sem confirmar.
+                </span>
+              </div>
+
+              {modoRevisao === 'GRADE' && (
+                <GradeRevisaoEscala
+                  registros={registros}
+                  funcionarios={funcionariosCadastrados}
+                  year={year}
+                  month={month}
+                  totalDiasMes={totalDiasMes}
+                  onAtualizar={handleAtualizarRegistro}
+                />
+              )}
+
               {/* Barra de filtro, busca e botão Adicionar linha */}
               <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -951,6 +1147,8 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
                 </div>
               </div>
 
+              {modoRevisao === 'LISTA' && (
+              <>
               {/* Lista mobile (cards < md) */}
               <div className="space-y-3 md:hidden">
                 {registrosFiltrados.length === 0 ? (
@@ -991,6 +1189,14 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
                               <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold">
                                 Confirmado
                               </span>
+                            )}
+                            {rec.folgaComAsterisco && (
+                              <span className="px-2 py-0.5 rounded bg-yellow-200 text-yellow-950 border border-yellow-500 text-[11px] font-extrabold">
+                                FOLGA* — compensatória (feriado)
+                              </span>
+                            )}
+                            {rec.observation && rec.status !== 'CONFIRMADO' && (
+                              <span className="w-full text-[11px] text-slate-600">{rec.observation}</span>
                             )}
                           </div>
                           <button
@@ -1446,6 +1652,8 @@ export const ModalImportarEscalaImagem: React.FC<ModalImportarEscalaImagemProps>
                   </table>
                 </div>
               </div>
+              </>
+              )}
             </div>
           )}
 

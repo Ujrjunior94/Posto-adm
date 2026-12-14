@@ -28,6 +28,7 @@ import {
   construirLinkEmail,
 } from '../envioEscalaService';
 import { Escala, Funcionario } from '../../../types';
+import { montarRespostaBrutaFotoDezembro2026 } from './fixtureEscalaDezembro2026';
 
 export function runAllScaleValidatorTests(): boolean {
   const testResults = executarSuiteDeTestesValidador();
@@ -395,6 +396,42 @@ export async function runFullEscalaSuite(): Promise<{
       !store.has('novo-2') &&
       obterUltimoSnapshotImportacao() === null
   );
+
+
+  // 9. Foto real dezembro/2026 (fixture transcrita): normalização da grade inteira
+  const equipeFoto: Funcionario[] = ['Dean', 'Lucas', 'João', 'Antônio', 'Robson', 'Eduardo', 'Rogério', 'Eloy'].map(
+    (nome, i) => ({
+      id: `eq-${i + 1}`,
+      postoId: 'posto-teste',
+      nome,
+      cpf: '',
+      matricula: `${i + 1}`,
+      telefone: '',
+      cargo: 'Frentista',
+      funcao: 'Frentista',
+      setor: 'Pista',
+      turnoPreferencial: 'Turno 1 - Manhã (06h - 14h)',
+      status: 'ATIVO',
+      dataAdmissao: '2025-01-01',
+      criadoEm: '2025-01-01',
+      atualizadoEm: '2025-01-01',
+    })
+  );
+  const fotoDez = processarLeituraBrutaParaValidacao(
+    montarRespostaBrutaFotoDezembro2026(),
+    equipeFoto,
+    TURNOS_PADRAO_POSTO,
+    12,
+    2026
+  );
+  const porSigla = (sigla: string) => fotoDez.records.filter((r) => r.shiftSigla === sigla).length;
+  assert('FotoDez/248 células (31 dias x 8 funcionários), todas vinculadas', fotoDez.records.length === 248 && fotoDez.records.every((r) => r.employeeId), `total=${fotoDez.records.length}`);
+  assert('FotoDez/ROBSOM da foto casa com Robson cadastrado', fotoDez.records.filter((r) => r.employeeName === 'Robson').length === 31);
+  assert('FotoDez/FÉRIAS do Eloy dias 01-03 como estado distinto', fotoDez.records.filter((r) => r.shiftId === 'FERIAS').length === 3 && fotoDez.records.filter((r) => r.shiftId === 'FERIAS').every((r) => r.employeeName === 'Eloy' && !r.isFolga));
+  assert('FotoDez/7 FOLGA* como folga compensatória distinta', fotoDez.records.filter((r) => r.shiftId === 'FOLGA_COMPENSATORIA').length === 7 && fotoDez.records.filter((r) => r.shiftId === 'FOLGA_COMPENSATORIA').every((r) => r.folgaComAsterisco && r.shiftName === 'Folga compensatória'));
+  assert('FotoDez/T3 e HOR. reconhecidos com horários da legenda', porSigla('T3') > 0 && fotoDez.records.filter((r) => r.shiftSigla === 'T3').every((r) => r.horarioInicio === '22:00' && r.horarioFim === '06:00') && porSigla('HOR') === 9 && fotoDez.records.filter((r) => r.shiftSigla === 'HOR').every((r) => r.horarioInicio === '09:00' && r.horarioFim === '18:00'), `T3=${porSigla('T3')} HOR=${porSigla('HOR')}`);
+  assert('FotoDez/dia da semana e mês conferem (sem alerta)', fotoDez.records.every((r) => !r.alertaData) && (fotoDez.avisosDocumento || []).length === 0);
+  assert('FotoDez/sem duplicados e prontos para revisão', fotoDez.totalProntosParaImportar === 248, `prontos=${fotoDez.totalProntosParaImportar} revisao=${fotoDez.totalRevisao}`);
 
   const passed = details.filter((d) => d.ok).length;
   const failed = details.filter((d) => !d.ok).length;

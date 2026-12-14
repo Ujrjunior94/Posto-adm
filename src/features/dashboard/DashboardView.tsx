@@ -80,7 +80,7 @@ export const DashboardView: React.FC<DashboardProps> = ({
 
   const frentistasAtivos = funcionarios.filter((f) => f.status === 'ATIVO');
   const escaladosHoje = escalas.filter((e) => e.data === hoje && e.status === 'TRABALHO');
-  const folgasHoje = escalas.filter((e) => e.data === hoje && e.status === 'FOLGA');
+  const folgasHoje = escalas.filter((e) => e.data === hoje && (e.status === 'FOLGA' || e.status === 'FOLGA_COMPENSATORIA'));
 
   const fechamentosHoje = fechamentos.filter((f) => f.data === hoje);
   const totalConferidoHoje = fechamentosHoje.reduce(

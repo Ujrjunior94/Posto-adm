@@ -63,6 +63,9 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
       sigla: 'FA',
     };
   }
+  if (esc.status === 'FOLGA_COMPENSATORIA' || esc.turno === 'Folga compensatória') {
+    return { cor: 'bg-orange-200 text-orange-950 border-orange-400', icone: Clock, nome: 'Folga compensatória (feriado)', sigla: 'FOL*' };
+  }
   if (esc.status === 'FOLGA' || esc.turno === 'Folga') {
     return {
       cor: 'bg-slate-200 text-slate-800 border-slate-300',

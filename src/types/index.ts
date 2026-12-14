@@ -46,6 +46,7 @@ export interface Funcionario {
 export type EscalaStatus =
   | 'TRABALHO'
   | 'FOLGA'
+  | 'FOLGA_COMPENSATORIA' // FOLGA* — compensatória por trabalhar feriado
   | 'PLANTAO'
   | 'FERIAS'
   | 'AFASTADO'

@@ -21,6 +21,9 @@ export interface GeminiVisionRegistroExtraido {
   horarioInicio: string | null;
   horarioFim: string | null;
   isFolga: boolean;
+  status?: 'TRABALHO' | 'FOLGA' | 'FERIAS' | null;
+  diaSemana?: string | null;
+  folgaComAsterisco?: boolean;
   turma: 'IMPAR' | 'PAR' | null;
   ala: 'GASOLINA' | 'DIESEL' | null;
   rawShiftText?: string | null;
@@ -124,12 +127,15 @@ SUA MISSÃO:
 1. Avalie primeiro a legibilidade da imagem (pode estar girada, torta, com sombra, reflexo ou baixa resolução).
 2. Se a imagem estiver completamente ilegível, borrada demais, escura ou cortada a ponto de não dar para ler nomes e horários com segurança, NUNCA INVENTE NADA: retorne "ilegivel": true, "qualidadeImagem": "ILEGIVEL", "registros": [], "colaboradoresEscala": [] e preencha "motivoIlegibilidade" e "dicasMelhoriaFoto" em português claro.
 3. Caso consiga ler (total ou parcialmente), extraia APENAS o que estiver realmente visível na imagem:
-   - nomeOriginal (texto do nome do funcionário; use null se ilegível)
-   - dia (número 1..31; ou null se não houver coluna/dia visível)
-   - data (YYYY-MM-DD se visível ou inferível pelo mês ${anoNum}-${String(mesNum).padStart(2, '0')}, caso contrário null)
-   - horarioInicio (HH:MM, ex: "06:00", "10:00", "18:00", "14:00", "08:00"; null se for folga ou ilegível)
-   - horarioFim (HH:MM, ex: "18:00", "22:00", "06:00", "14:00", "17:00"; null se for folga ou ilegível)
-   - isFolga (true se mostrar Folga, F, S, DSR, OFF, Descanso; senão false)
+   - nomeOriginal (texto do nome do funcionário exatamente como escrito, mesmo com grafia diferente; use null se ilegível)
+   - dia (número do dia do mês 1..31; ou null se não houver dia visível)
+   - diaSemana (abreviatura visível na linha/coluna, ex: "TER", "SÁB", "DOM"; null se não houver)
+   - data (YYYY-MM-DD somente se mês/ano estiverem visíveis no título da foto; NÃO assuma o mês selecionado — se o título mostrar outro mês/ano, use o do título)
+   - horarioInicio / horarioFim (HH:MM; turnos oficiais: T1 06:00-14:00, HORISTA/HOR. 09:00-18:00, T2 14:00-22:00, T3 22:00-06:00; null se folga, férias ou ilegível)
+   - status ("TRABALHO", "FOLGA" ou "FERIAS" — férias é estado distinto de folga)
+   - isFolga (true somente para Folga/FOL/DSR/S/F/OFF/Descanso; false para férias)
+   - folgaComAsterisco (true se a célula for "FOLGA*"; preserve o asterisco em rawShiftText e não interprete o significado)
+   - A grade pode estar transposta: linhas podem ser os dias (ex: "TER 01") e colunas os funcionários. Detecte a orientação pelo cabeçalho e extraia um registro por célula funcionário×dia, sem trocar linha por coluna.
    - turma ("IMPAR" ou "PAR" se visível na tabela/cabeçalho/coluna; caso contrário null)
    - ala ("GASOLINA" ou "DIESEL" se visível na tabela/seção/coluna; caso contrário null)
    - rawShiftText (texto bruto exato da célula de horário/turno, ex: "06-18", "10-22", "18-06", "T1", "S")
@@ -151,8 +157,8 @@ REGRAS CRÍTICAS ANTI-ALUCINAÇÃO:
     "modalidadeDetectada": "12x36" | "5x2" | "6x1" | null
   },
   "document": {
-    "month": ${mesNum},
-    "year": ${anoNum},
+    "month": "mês lido no título da foto (1-12) ou null se não visível — não copie o mês de referência",
+    "year": "ano lido no título da foto ou null se não visível",
     "title": "Título visível ou null"
   },
   "registros": [
@@ -163,6 +169,9 @@ REGRAS CRÍTICAS ANTI-ALUCINAÇÃO:
       "horarioInicio": "06:00",
       "horarioFim": "18:00",
       "isFolga": false,
+      "status": "TRABALHO",
+      "diaSemana": "TER",
+      "folgaComAsterisco": false,
       "turma": "IMPAR",
       "ala": "GASOLINA",
       "rawShiftText": "06h-18h",
@@ -282,7 +291,12 @@ REGRAS CRÍTICAS ANTI-ALUCINAÇÃO:
         data: r?.data ? String(r.data).trim() : null,
         horarioInicio: r?.horarioInicio ? String(r.horarioInicio).trim() : null,
         horarioFim: r?.horarioFim ? String(r.horarioFim).trim() : null,
-        isFolga: Boolean(r?.isFolga),
+        isFolga: String(r?.status || '').toUpperCase() === 'FERIAS' ? false : Boolean(r?.isFolga),
+        status: (['TRABALHO', 'FOLGA', 'FERIAS'].includes(String(r?.status || '').toUpperCase())
+          ? String(r.status).toUpperCase()
+          : null) as GeminiVisionRegistroExtraido['status'],
+        diaSemana: r?.diaSemana ? String(r.diaSemana).trim() : null,
+        folgaComAsterisco: Boolean(r?.folgaComAsterisco || String(r?.rawShiftText || '').includes('*')),
         turma: normalizeTurmaHint(r?.turma),
         ala: normalizeAlaHint(r?.ala),
         rawShiftText: r?.rawShiftText ? String(r.rawShiftText).trim() : null,
@@ -350,7 +364,7 @@ REGRAS CRÍTICAS ANTI-ALUCINAÇÃO:
             : ''),
         horarioInicio: reg.horarioInicio || '',
         horarioFim: reg.horarioFim || '',
-        status: reg.isFolga ? 'FOLGA' : 'TRABALHO',
+        status: reg.status || (reg.isFolga ? 'FOLGA' : 'TRABALHO'),
         turma: reg.turma,
         ala: reg.ala,
       });

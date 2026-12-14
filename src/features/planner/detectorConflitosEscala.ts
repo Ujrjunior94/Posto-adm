@@ -451,7 +451,7 @@ export function analisarConflitosEscala(params: {
     escalasPorFuncionarioMes.get(funcKey)!.push(esc);
 
     const ehTrabalho = esc.status === 'TRABALHO' || esc.status === 'PLANTAO';
-    const ehFolga = esc.status === 'FOLGA';
+    const ehFolga = esc.status === 'FOLGA' || esc.status === 'FOLGA_COMPENSATORIA';
     const sigla = normalizarSiglaTurno(esc.turno, esc.horarioInicio);
 
     if (ehTrabalho) {
@@ -1046,7 +1046,9 @@ export function validarRegistrosRevisaoImportacao(params: {
 
     if (reg.day >= 1 && reg.day <= diasNoMes) {
       const dataIso = `${anoMes}-${String(reg.day).padStart(2, '0')}`;
-      const status: EscalaStatus = reg.isFolga || reg.shiftId === 'FOLGA'
+      const status: EscalaStatus = reg.shiftId === 'FOLGA_COMPENSATORIA'
+        ? 'FOLGA_COMPENSATORIA'
+        : reg.isFolga || reg.shiftId === 'FOLGA'
         ? 'FOLGA'
         : reg.shiftId === 'FERIAS'
         ? 'FERIAS'

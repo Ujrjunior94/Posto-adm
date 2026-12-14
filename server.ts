@@ -139,9 +139,10 @@ async function startServer() {
 Os turnos operacionais oficiais deste posto são:
 - T1: Turno 1 Manhã (06:00 às 14:00 ou "06-14")
 - T2: Turno 2 Tarde (14:00 às 22:00 ou "14-22")
-- HORISTA: Turno Horista / Intermediário (08:00 às 14:00 ou "HOR")
+- HORISTA: Turno Horista (09:00 às 18:00 ou "HOR."/"HOR")
+- T3: Turno 3 Noite (22:00 às 06:00 ou "22-06")
 - ADM: Administrativo (08:00 às 17:00 ou "ADM")
-- FOLGA: Folga Semanal / DSR ("FOLGA", "DSR", "S", "F")
+- FOLGA: Folga Semanal / DSR ("FOLGA", "FOL", "DSR", "S", "F"); preserve "FOLGA*" exatamente com o asterisco, sem interpretar o significado
 - FÉRIAS: Férias ("FÉRIAS", "FERIAS", "FE", "FER")
 
 Analise a imagem da escala e extraia RIGOROSAMENTE e APENAS o conteúdo visual lido nas células.
@@ -389,9 +390,10 @@ Sua missão é extrair rigorosamente todas as células da tabela da escala, iden
 CONVENÇÕES OPERACIONAIS DE TURNOS:
 - T1 / 1T: Turno 1 Manhã (06:00 às 14:00 ou "06-14")
 - T2 / 2T: Turno 2 Tarde (14:00 às 22:00 ou "14-22")
-- HOR: Turno Horista / Intermediário (08:00 às 14:00 ou "HOR")
+- HOR: Turno Horista (09:00 às 18:00 ou "HOR."/"HOR")
+- T3 / 3T: Turno 3 Noite (22:00 às 06:00 ou "22-06")
 - ADM: Administrativo (08:00 às 17:00 ou "ADM")
-- FOLGA: Folga semanal / DSR ("FOLGA", "DSR", "S", "F")
+- FOLGA: Folga semanal / DSR ("FOLGA", "FOL", "DSR", "S", "F"); preserve "FOLGA*" exatamente com o asterisco
 - FÉRIAS: Férias ("FÉRIAS", "FERIAS", "FE", "FER")
 
 REGRAS RÍGIDAS DE RETORNO:

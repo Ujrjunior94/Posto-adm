@@ -1805,6 +1805,7 @@ export const exportarEscalaPlannerPDF = (params: {
 
   const abreviarCelulaEscala = (esc?: Escala): string => {
     if (!esc) return '—';
+    if (esc.status === 'FOLGA_COMPENSATORIA') return 'FOL*';
     if (esc.status === 'FOLGA') return 'FOL';
     if (esc.status === 'FERIAS') return 'FER';
     if (esc.status === 'AFASTADO') return 'AT';
