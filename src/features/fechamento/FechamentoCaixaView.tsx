@@ -25,6 +25,7 @@ import {
 } from '../../utils/pdfGenerator';
 import { ModalNovoFechamento } from './ModalNovoFechamento';
 import { ModalDetalhesFechamento } from './ModalDetalhesFechamento';
+import { ModalFechamentosJuntados } from './ModalFechamentosJuntados';
 import {
   DollarSign,
   AlertCircle,
@@ -41,6 +42,7 @@ import {
   Edit2,
   Trash2,
   X,
+  Layers,
 } from 'lucide-react';
 
 const repoOcorrencia = new PostoSubcollectionRepository<OcorrenciaCaixa>('ocorrenciasCaixa');
@@ -77,6 +79,21 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   const [fechamentoParaExcluir, setFechamentoParaExcluir] = useState<FechamentoCaixa | null>(null);
   const [excluindoFechamento, setExcluindoFechamento] = useState(false);
   const [avisoInline, setAvisoInline] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null);
+
+  // Seleção para juntar fechamentos (visão combinada, sem alterar os originais)
+  const [idsSelecionadosJuntar, setIdsSelecionadosJuntar] = useState<string[]>([]);
+  const [isModalJuntados, setIsModalJuntados] = useState(false);
+
+  const alternarSelecaoJuntar = (id: string, marcado: boolean) => {
+    setIdsSelecionadosJuntar((prev) =>
+      marcado ? [...new Set([...prev, id])] : prev.filter((item) => item !== id)
+    );
+  };
+
+  const fechamentosSelecionadosJuntar = useMemo(
+    () => fechamentos.filter((f) => idsSelecionadosJuntar.includes(f.id)),
+    [fechamentos, idsSelecionadosJuntar]
+  );
 
   // Filtros de listagem
   const [busca, setBusca] = useState('');
@@ -565,9 +582,36 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             Histórico Detalhado de Fechamentos Realizados ({fechamentosFiltrados.length})
           </div>
           <span className="text-[11px] text-slate-400">
-            Clique em &ldquo;Detalhes&rdquo; ou &ldquo;Imprimir Comprovante&rdquo; para visualizar o espelho do caixa
+            Marque 2 ou mais fechamentos para juntar e ver sobra/falta do conjunto
           </span>
         </div>
+
+        {idsSelecionadosJuntar.length > 0 && (
+          <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-emerald-900">
+              {idsSelecionadosJuntar.length} fechamento(s) selecionado(s) para juntar
+              {idsSelecionadosJuntar.length < 2 ? ' — marque pelo menos mais um' : ''}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIdsSelecionadosJuntar([])}
+                className="min-h-[40px] px-3 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Limpar seleção
+              </button>
+              <button
+                type="button"
+                disabled={idsSelecionadosJuntar.length < 2}
+                onClick={() => setIsModalJuntados(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold"
+              >
+                <Layers className="w-4 h-4" />
+                Juntar fechamentos
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Visão Mobile Adaptada em Cards Touch */}
         <div className="md:hidden divide-y divide-slate-200">
@@ -582,15 +626,25 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
               return (
                 <div key={`mob-${f.id}`} className="p-4 space-y-3 bg-white">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">{f.funcionarioNome}</div>
-                      <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                        <span>{f.data}</span>
-                        <span>•</span>
-                        <span>{f.turno}</span>
-                        <span>•</span>
-                        <span className="font-mono text-slate-600">{f.caixaId}</span>
-                      </div>
+                    <label className="flex items-start gap-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={idsSelecionadosJuntar.includes(f.id)}
+                        onChange={(e) => alternarSelecaoJuntar(f.id, e.target.checked)}
+                        className="mt-1 w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                        aria-label={`Selecionar fechamento de ${f.data} ${f.turno} para juntar`}
+                      />
+                      <span>
+                        <span className="block text-[10px] font-bold uppercase text-emerald-700">
+                          Juntar
+                        </span>
+                        <span className="block font-bold text-sm text-slate-900">{f.funcionarioNome}</span>
+                      </span>
+                    </label>
+                    <div className="text-xs text-slate-500 text-right">
+                      <div>{f.data}</div>
+                      <div>{f.turno}</div>
+                      <div className="font-mono text-slate-600">{f.caixaId}</div>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
@@ -707,6 +761,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50/70 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
               <tr>
+                <th className="px-3 py-3 text-center">Juntar</th>
                 <th className="px-5 py-3">Data / Turno</th>
                 <th className="px-5 py-3">Operador / Ponto</th>
                 <th className="px-5 py-3 text-right">Vendas Bombas (R$)</th>
@@ -719,7 +774,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             <tbody className="divide-y divide-slate-200">
               {fechamentosFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
+                  <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                     <Fuel className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     Nenhum fechamento de caixa encontrado com os filtros aplicados.
                   </td>
@@ -731,6 +786,15 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
                   return (
                     <tr key={f.id} className="hover:bg-slate-50 transition">
+                      <td className="px-3 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={idsSelecionadosJuntar.includes(f.id)}
+                          onChange={(e) => alternarSelecaoJuntar(f.id, e.target.checked)}
+                          className="w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          aria-label={`Selecionar fechamento de ${f.data} ${f.turno} para juntar`}
+                        />
+                      </td>
                       <td className="px-5 py-3.5">
                         <div className="font-bold text-slate-900">{f.data}</div>
                         <div className="text-[11px] text-slate-400">{f.turno}</div>
@@ -862,6 +926,13 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Modal Fechamentos Juntados (visão combinada) */}
+      <ModalFechamentosJuntados
+        isOpen={isModalJuntados}
+        fechamentos={fechamentosSelecionadosJuntar}
+        onClose={() => setIsModalJuntados(false)}
+      />
 
       {/* Modal Novo / Alterar Fechamento */}
       <ModalNovoFechamento

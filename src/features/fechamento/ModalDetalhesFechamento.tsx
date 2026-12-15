@@ -3,6 +3,8 @@ import { FechamentoCaixa } from '../../types';
 import { formatarMoeda } from '../../utils/calculations';
 import { exportarFechamentoCaixaPDF } from '../../utils/pdfGenerator';
 import { ordenarEncerrantesBicosCrescente } from '../../utils/fechamentoBicos';
+import { resumirPorCombustivel } from '../../utils/juntarFechamentos';
+import { ResumoCombustiveis } from './ResumoCombustiveis';
 import {
   X,
   Printer,
@@ -222,6 +224,9 @@ export const ModalDetalhesFechamento: React.FC<ModalDetalhesFechamentoProps> = (
               </div>
             )}
           </div>
+
+          {/* 1.1 Litragem e valor vendido por combustível */}
+          <ResumoCombustiveis combustiveis={resumirPorCombustivel([fechamento])} />
 
           {/* 2. Valores Detalhados de Recolhimento */}
           <div className="space-y-2">
