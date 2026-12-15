@@ -4,7 +4,7 @@ import {
   estruturarRespostaEscalaOcr,
   parseAndRepairJson,
   prepararImagemMultimodal,
-} from './geminiOcrService';
+} from './geminiOcrService.js';
 
 export interface GeminiVisionScheduleCell {
   rowIndex: number;

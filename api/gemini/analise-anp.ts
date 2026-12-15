@@ -1,8 +1,8 @@
 import {
   construirPromptAnaliseANP,
   gerarParecerLocalANP,
-} from '../../src/services/geminiCalculadoraAnpService';
-import { parseAndRepairJson } from '../../src/services/geminiOcrService';
+} from '../../src/services/geminiCalculadoraAnpService.js';
+import { parseAndRepairJson } from '../../src/services/geminiOcrService.js';
 import { GoogleGenAI } from '@google/genai';
 
 const CLOUD_BACKEND_URLS = [

@@ -4,8 +4,8 @@ import {
   calcularDetalhesDensidadeOperacional,
   calcularTesteProvetaGasolina,
   calcularTeorAlcoolicoEtanol,
-} from '../utils/calculations';
-import { parseAndRepairJson, comprimirImagemClienteParaOCR } from './geminiOcrService';
+} from '../utils/calculations.js';
+import { parseAndRepairJson, comprimirImagemClienteParaOCR } from './geminiOcrService.js';
 
 export interface SolicitacaoAnaliseANP {
   produto: string;

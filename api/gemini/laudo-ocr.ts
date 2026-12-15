@@ -1,4 +1,4 @@
-import { prepararImagemMultimodal, parseAndRepairJson } from '../../src/services/geminiOcrService';
+import { prepararImagemMultimodal, parseAndRepairJson } from '../../src/services/geminiOcrService.js';
 import { GoogleGenAI } from '@google/genai';
 
 const CLOUD_BACKEND_URLS = [
