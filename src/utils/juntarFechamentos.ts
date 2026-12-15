@@ -399,3 +399,241 @@ export function juntarFechamentos(fechamentos: FechamentoCaixa[]): FechamentosJu
     avisos,
   };
 }
+
+
+// ============================================================
+// Junção DEFINITIVA: monta o fechamento único salvo e o
+// arquivamento dos originais (sem apagar fisicamente).
+// A gravação em si é transacional (firestoreRepository), que
+// revalida no servidor antes de gravar.
+// ============================================================
+
+/** Fechamento original já arquivado por uma junção definitiva. */
+export function fechamentoEstaArquivado(f: FechamentoCaixa): boolean {
+  return Boolean(f?.juntadoNoId);
+}
+
+/** Fechamentos que contam nos totais/listas: exclui originais arquivados. */
+export function filtrarFechamentosAtivos(
+  fechamentos: FechamentoCaixa[]
+): FechamentoCaixa[] {
+  return (fechamentos || []).filter((f) => !fechamentoEstaArquivado(f));
+}
+
+export function rotuloOrigemJuncao(f: FechamentoCaixa): string {
+  const data = String(f.data || '').split('-').reverse().join('/');
+  // Turno curto: "Turno 1 - Manhã (06h - 14h)" -> "Turno 1"
+  const turnoCurto = String(f.turno || '').split('-')[0].trim() || f.turno;
+  return `${data} ${turnoCurto}`;
+}
+
+/**
+ * Valida se os fechamentos podem ser juntados definitivamente.
+ * Retorna lista de erros (vazia = pode juntar).
+ */
+export function validarJuncaoDefinitiva(fechamentos: FechamentoCaixa[]): string[] {
+  const erros: string[] = [];
+  const lista = fechamentos || [];
+  if (lista.length < 2) {
+    erros.push('Selecione pelo menos 2 fechamentos para juntar.');
+  }
+  const ids = new Set<string>();
+  lista.forEach((f) => {
+    if (ids.has(f.id)) {
+      erros.push(`Fechamento de ${rotuloOrigemJuncao(f)} foi selecionado duas vezes.`);
+    }
+    ids.add(f.id);
+    if (fechamentoEstaArquivado(f)) {
+      erros.push(
+        `Fechamento de ${rotuloOrigemJuncao(f)} já foi juntado e está arquivado; não pode ser juntado de novo.`
+      );
+    }
+    if (f.juncaoDefinitiva) {
+      erros.push(
+        `Fechamento de ${rotuloOrigemJuncao(f)} já é resultado de uma junção definitiva; desfaça essa junção antes de juntar de novo.`
+      );
+    }
+  });
+  const postos = new Set(lista.map((f) => f.postoId).filter(Boolean));
+  if (postos.size > 1) {
+    erros.push('Os fechamentos selecionados são de postos diferentes.');
+  }
+  return erros;
+}
+
+export interface OpcoesMontarJuncaoDefinitiva {
+  id: string;
+  agora: string;
+  conferidoPor: string;
+}
+
+/**
+ * Monta o fechamento único da junção definitiva a partir dos originais.
+ * Data/turno/caixa/funcionário vêm do primeiro da sequência; a observação
+ * registra a origem completa. Lança erro se a seleção não puder ser juntada.
+ */
+export function montarFechamentoJuntadoDefinitivo(
+  fechamentos: FechamentoCaixa[],
+  opcoes: OpcoesMontarJuncaoDefinitiva
+): FechamentoCaixa {
+  const erros = validarJuncaoDefinitiva(fechamentos);
+  if (erros.length > 0) {
+    throw new Error(erros.join(' '));
+  }
+
+  const junto = juntarFechamentos(fechamentos);
+  const primeiro = junto.fechamentos[0];
+  const rotulos = junto.fechamentos.map(rotuloOrigemJuncao);
+
+  // Aferição somada por bico, a partir dos itens originais.
+  const afericaoPorBico = new Map<string, number>();
+  junto.fechamentos.forEach((f) => {
+    (f.encerrantesBicos || []).forEach((item) => {
+      const chave = chaveBico(item);
+      afericaoPorBico.set(
+        chave,
+        arredondar2((afericaoPorBico.get(chave) || 0) + numero(item.afericaoLitros))
+      );
+    });
+  });
+
+  const encerrantesBicos: ItemEncerranteBico[] = junto.bicos.map((bico) => {
+    const precoEfetivo =
+      bico.precos.length === 1
+        ? bico.precos[0]
+        : bico.litrosVendidos > 0
+        ? Math.round((bico.valorTotal / bico.litrosVendidos) * 10000) / 10000
+        : 0;
+    const item: ItemEncerranteBico = {
+      bicoId: bico.bicoId,
+      numeroBico: bico.numeroBico,
+      bomba: bico.bomba,
+      produto: bico.produto,
+      lado: (bico.lado === 'B' ? 'B' : 'A') as 'A' | 'B',
+      encerranteInicial: bico.encerranteInicial,
+      encerranteFinal: bico.encerranteFinal,
+      litrosVendidos: bico.litrosVendidos,
+      precoLitro: precoEfetivo,
+      valorTotal: bico.valorTotal,
+    };
+    const afericao =
+      afericaoPorBico.get(`id:${bico.bicoId}`) ??
+      afericaoPorBico.get(`num:${bico.numeroBico}|${bico.produto || ''}|${bico.lado || ''}`);
+    if (afericao) item.afericaoLitros = afericao;
+    if (bico.precosDiferentes) {
+      item.trechosJuncao = bico.trechos.map((trecho) => ({ ...trecho }));
+    }
+    return item;
+  });
+
+  const observacoesOriginais = junto.fechamentos
+    .filter((f) => f.observacao?.trim())
+    .map((f) => `${rotuloOrigemJuncao(f)}: ${f.observacao!.trim()}`);
+  const trechosPrecoAlterado = junto.bicos
+    .filter((bico) => bico.precosDiferentes)
+    .map(
+      (bico) =>
+        `Bico ${bico.numeroBico} (${bico.produto}): ` +
+        bico.trechos
+          .map(
+            (t) =>
+              `${rotuloOrigemJuncao({ data: t.data, turno: t.turno } as FechamentoCaixa)} ` +
+              `${t.litrosVendidos.toLocaleString('pt-BR')} L x R$ ${t.precoLitro
+                .toFixed(2)
+                .replace('.', ',')}`
+          )
+          .join(' + ')
+    );
+
+  const observacao = [
+    `Junção definitiva de ${rotulos.join(' + ')}.`,
+    ...trechosPrecoAlterado.map((linha) => `Preço alterado — ${linha}.`),
+    ...observacoesOriginais,
+  ].join(' ');
+
+  return {
+    id: opcoes.id,
+    postoId: primeiro.postoId,
+    data: primeiro.data,
+    turno: primeiro.turno,
+    caixaId: primeiro.caixaId,
+    funcionarioId: primeiro.funcionarioId,
+    funcionarioNome: primeiro.funcionarioNome,
+    totalInformado: junto.totalInformado,
+    totalConferido: junto.totalConferido,
+    diferenca: junto.diferenca,
+    tipoDiferenca: junto.tipoDiferenca,
+    encerrantesBicos,
+    totalLitrosBicos: junto.totalLitrosBicos,
+    totalVendasBicos: junto.totalVendasBicos,
+    outrasVendasPista: junto.outrasVendasPista,
+    recolhimento: junto.recolhimento,
+    observacao,
+    conferidoPor: opcoes.conferidoPor || primeiro.conferidoPor,
+    status: primeiro.status,
+    criadoEm: opcoes.agora,
+    atualizadoEm: opcoes.agora,
+    juncaoDefinitiva: true,
+    juncaoOrigemIds: junto.fechamentos.map((f) => f.id),
+    juncaoOrigemRotulos: rotulos,
+    juntadoEm: null,
+    juntadoNoId: null,
+  };
+}
+
+/** Cópias dos originais marcadas como arquivadas na junção definitiva. */
+export function montarOriginaisArquivados(
+  fechamentos: FechamentoCaixa[],
+  fechamentoJuntadoId: string,
+  agora: string
+): FechamentoCaixa[] {
+  return ordenarFechamentosSequencia(fechamentos).map((f) => ({
+    ...f,
+    juntadoEm: agora,
+    juntadoNoId: fechamentoJuntadoId,
+    atualizadoEm: agora,
+  }));
+}
+
+/** Cópias dos originais restaurados ao desfazer a junção definitiva. */
+export function montarOriginaisRestaurados(
+  originais: FechamentoCaixa[],
+  agora: string
+): FechamentoCaixa[] {
+  return (originais || []).map((f) => ({
+    ...f,
+    juntadoEm: null,
+    juntadoNoId: null,
+    atualizadoEm: agora,
+  }));
+}
+
+/**
+ * Valida o desfazer: o fechamento precisa ser uma junção definitiva e
+ * todos os originais precisam existir e estar arquivados nele.
+ */
+export function validarDesfazerJuncao(
+  fechamentoJuntado: FechamentoCaixa,
+  originais: FechamentoCaixa[]
+): string[] {
+  const erros: string[] = [];
+  if (!fechamentoJuntado?.juncaoDefinitiva) {
+    erros.push('Este fechamento não é resultado de uma junção definitiva.');
+    return erros;
+  }
+  const idsEsperados = fechamentoJuntado.juncaoOrigemIds || [];
+  if (idsEsperados.length < 2) {
+    erros.push('A junção não registra os fechamentos originais; não dá para desfazer com segurança.');
+  }
+  idsEsperados.forEach((id) => {
+    const original = (originais || []).find((f) => f.id === id);
+    if (!original) {
+      erros.push('Um dos fechamentos originais da junção não foi encontrado.');
+    } else if (original.juntadoNoId !== fechamentoJuntado.id) {
+      erros.push(
+        `Fechamento original de ${rotuloOrigemJuncao(original)} não está arquivado nesta junção.`
+      );
+    }
+  });
+  return erros;
+}

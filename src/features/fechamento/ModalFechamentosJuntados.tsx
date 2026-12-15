@@ -1,8 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FechamentoCaixa } from '../../types';
 import { formatarMoeda } from '../../utils/calculations';
 import { formatarPrecoLitro } from '../../utils/pricing';
-import { juntarFechamentos } from '../../utils/juntarFechamentos';
+import {
+  juntarFechamentos,
+  rotuloOrigemJuncao,
+  validarJuncaoDefinitiva,
+} from '../../utils/juntarFechamentos';
 import { ResumoCombustiveis } from './ResumoCombustiveis';
 import {
   X,
@@ -19,6 +23,8 @@ interface ModalFechamentosJuntadosProps {
   isOpen: boolean;
   fechamentos: FechamentoCaixa[];
   onClose: () => void;
+  /** Salva a junção definitiva (transação no servidor). Sem isto, só visão provisória. */
+  onSalvarDefinitiva?: (fechamentos: FechamentoCaixa[]) => Promise<void>;
 }
 
 function formatarData(data: string): string {
@@ -36,13 +42,39 @@ export const ModalFechamentosJuntados: React.FC<ModalFechamentosJuntadosProps> =
   isOpen,
   fechamentos,
   onClose,
+  onSalvarDefinitiva,
 }) => {
   const junto = useMemo(
     () => (isOpen ? juntarFechamentos(fechamentos) : null),
     [isOpen, fechamentos]
   );
+  const [confirmandoDefinitiva, setConfirmandoDefinitiva] = useState(false);
+  const [salvandoDefinitiva, setSalvandoDefinitiva] = useState(false);
+  const [erroDefinitiva, setErroDefinitiva] = useState<string | null>(null);
 
   if (!isOpen || !junto) return null;
+
+  const errosJuncaoDefinitiva = validarJuncaoDefinitiva(junto.fechamentos);
+  const rotulosOrigem = junto.fechamentos.map(rotuloOrigemJuncao);
+
+  const handleSalvarDefinitiva = async () => {
+    if (!onSalvarDefinitiva || salvandoDefinitiva) return;
+    setSalvandoDefinitiva(true);
+    setErroDefinitiva(null);
+    try {
+      await onSalvarDefinitiva(junto.fechamentos);
+      setConfirmandoDefinitiva(false);
+      onClose();
+    } catch (err) {
+      setErroDefinitiva(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar a junção definitiva. Nada foi alterado; tente novamente.'
+      );
+    } finally {
+      setSalvandoDefinitiva(false);
+    }
+  };
 
   const rec = junto.recolhimento;
   const linhasRecolhimento: Array<{ rotulo: string; valor: number; descricao?: string }> = [
@@ -72,8 +104,8 @@ export const ModalFechamentosJuntados: React.FC<ModalFechamentosJuntadosProps> =
               Fechamentos juntados
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Visão combinada de {junto.fechamentos.length} fechamentos. Os originais não foram
-              alterados nem apagados.
+              Visão combinada de {junto.fechamentos.length} fechamentos. Nesta tela nada foi
+              alterado ainda; a junção definitiva só grava se você confirmar abaixo.
             </p>
           </div>
           <button
@@ -304,6 +336,80 @@ export const ModalFechamentosJuntados: React.FC<ModalFechamentosJuntadosProps> =
                   <span>{aviso}</span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {onSalvarDefinitiva && !confirmandoDefinitiva && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={errosJuncaoDefinitiva.length > 0}
+                onClick={() => {
+                  setErroDefinitiva(null);
+                  setConfirmandoDefinitiva(true);
+                }}
+                className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm rounded-xl transition"
+              >
+                Salvar junção definitiva
+              </button>
+              {errosJuncaoDefinitiva.length > 0 && (
+                <p className="text-xs text-red-700">{errosJuncaoDefinitiva.join(' ')}</p>
+              )}
+              <p className="text-[11px] text-slate-500 text-center">
+                Até aqui é só conferência provisória. A junção definitiva cria um fechamento
+                único salvo e arquiva os originais.
+              </p>
+            </div>
+          )}
+
+          {onSalvarDefinitiva && confirmandoDefinitiva && (
+            <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50 space-y-3">
+              <h4 className="text-sm font-black text-emerald-900">
+                Confirmar junção definitiva?
+              </h4>
+              <ul className="text-xs text-emerald-900 space-y-1.5 list-disc pl-4">
+                <li>
+                  Cria <strong>um fechamento único</strong> de {rotulosOrigem.join(' + ')},
+                  com diferença combinada de{' '}
+                  <strong>
+                    {junto.tipoDiferenca === 'SEM_DIFERENCA' ? 'SEM DIFERENÇA' : junto.tipoDiferenca}{' '}
+                    {formatarMoeda(junto.diferenca)}
+                  </strong>
+                  .
+                </li>
+                <li>
+                  Os {junto.fechamentos.length} fechamentos originais são{' '}
+                  <strong>arquivados, não apagados</strong>: saem da lista principal e dos
+                  totais para não contar em dobro.
+                </li>
+                <li>
+                  Dá para desfazer depois pelo botão “Desfazer junção” no fechamento juntado,
+                  restaurando os originais.
+                </li>
+              </ul>
+              {erroDefinitiva && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs">
+                  {erroDefinitiva}
+                </div>
+              )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  disabled={salvandoDefinitiva}
+                  onClick={() => setConfirmandoDefinitiva(false)}
+                  className="flex-1 min-h-[44px] py-2.5 border border-slate-300 bg-white text-slate-700 font-bold text-sm rounded-xl disabled:opacity-50"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoDefinitiva}
+                  onClick={handleSalvarDefinitiva}
+                  className="flex-1 min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm rounded-xl"
+                >
+                  {salvandoDefinitiva ? 'Salvando junção...' : 'Confirmar e salvar junção'}
+                </button>
+              </div>
             </div>
           )}
 

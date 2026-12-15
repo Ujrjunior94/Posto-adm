@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SyncProvider, useSync } from './contexts/SyncContext';
 import {
@@ -29,6 +29,7 @@ import { DashboardView } from './features/dashboard/DashboardView';
 import { FuncionariosView } from './features/funcionarios/FuncionariosView';
 import { PlannerView } from './features/planner/PlannerView';
 import { FechamentoCaixaView } from './features/fechamento/FechamentoCaixaView';
+import { filtrarFechamentosAtivos } from './utils/juntarFechamentos';
 import { SobrasFaltasView } from './features/sobras-faltas/SobrasFaltasView';
 import { LMCView } from './features/lmc/LMCView';
 import { TanquesView } from './features/tanques/TanquesView';
@@ -282,6 +283,14 @@ const MainApp: React.FC = () => {
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [escalas, setEscalas] = useState<Escala[]>([]);
   const [fechamentos, setFechamentos] = useState<FechamentoCaixa[]>([]);
+  // Originais arquivados por junção definitiva não contam nos totais das
+  // outras telas (dashboard, sobras/faltas, LMC, relatórios) para não
+  // contar em dobro com o fechamento juntado. A tela de fechamentos recebe
+  // todos, para poder mostrar/restaurar os arquivados.
+  const fechamentosAtivos = useMemo(
+    () => filtrarFechamentosAtivos(fechamentos),
+    [fechamentos]
+  );
   const [ocorrencias, setOcorrencias] = useState<OcorrenciaCaixa[]>([]);
   const [tanques, setTanques] = useState<Tanque[]>([]);
   const [bicos, setBicos] = useState<Bico[]>([]);
@@ -1199,7 +1208,7 @@ const MainApp: React.FC = () => {
               carregandoDados={carregandoEstrutura}
               funcionarios={funcionarios}
               escalas={escalas}
-              fechamentos={fechamentos}
+              fechamentos={fechamentosAtivos}
               ocorrencias={ocorrencias}
               tanques={tanques}
               bicos={bicos}
@@ -1232,7 +1241,7 @@ const MainApp: React.FC = () => {
             <SobrasFaltasView
               escalas={escalas}
               funcionarios={funcionarios}
-              fechamentos={fechamentos}
+              fechamentos={fechamentosAtivos}
               onReload={carregarDados}
             />
           )}
@@ -1251,7 +1260,7 @@ const MainApp: React.FC = () => {
             <LMCView
               tanques={tanques}
               bicos={bicos}
-              fechamentos={fechamentos}
+              fechamentos={fechamentosAtivos}
               onReload={carregarDados}
             />
           )}
@@ -1299,7 +1308,7 @@ const MainApp: React.FC = () => {
             <RelatoriosView
               funcionarios={funcionarios}
               escalas={escalas}
-              fechamentos={fechamentos}
+              fechamentos={fechamentosAtivos}
               ocorrencias={ocorrencias}
               tanques={tanques}
               bicos={bicos}

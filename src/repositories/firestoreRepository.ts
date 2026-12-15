@@ -8,13 +8,21 @@ import {
   updateDoc,
   deleteDoc,
   writeBatch,
+  runTransaction,
   query,
   onSnapshot,
   QueryConstraint,
   addDoc,
   getDocFromServer,
 } from 'firebase/firestore';
-import { AuditAcao } from '../types';
+import { AuditAcao, FechamentoCaixa } from '../types';
+import {
+  montarFechamentoJuntadoDefinitivo,
+  montarOriginaisArquivados,
+  montarOriginaisRestaurados,
+  validarDesfazerJuncao,
+  validarJuncaoDefinitiva,
+} from '../utils/juntarFechamentos';
 
 export enum OperationType {
   CREATE = 'create',
@@ -254,6 +262,132 @@ export class PostoSubcollectionRepository<T extends { id: string }> {
         await batch.commit();
       }
     } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
+  /**
+   * Junção DEFINITIVA de fechamentos, em transação: relê os originais no
+   * servidor, revalida (ninguém arquivado/já juntado), cria o fechamento
+   * único e arquiva os originais — tudo ou nada. Originais não são apagados.
+   */
+  async juntarFechamentosDefinitivo(
+    postoId: string,
+    originaisSelecionados: FechamentoCaixa[],
+    opcoes: { id: string; agora: string; conferidoPor: string }
+  ): Promise<FechamentoCaixa> {
+    const path = `postos/${postoId}/fechamentos`;
+    try {
+      return await runTransaction(db, async (transaction) => {
+        const originais: FechamentoCaixa[] = [];
+        for (const selecionado of originaisSelecionados) {
+          const ref = doc(db, 'postos', postoId, 'fechamentos', selecionado.id);
+          const snap = await transaction.get(ref);
+          if (!snap.exists()) {
+            throw new Error(
+              'Um dos fechamentos selecionados não existe mais no servidor. Atualize a lista e tente de novo.'
+            );
+          }
+          originais.push({ id: snap.id, ...snap.data() } as FechamentoCaixa);
+        }
+
+        const erros = validarJuncaoDefinitiva(originais);
+        if (erros.length > 0) {
+          throw new Error(erros.join(' '));
+        }
+
+        const juntadoRef = doc(db, 'postos', postoId, 'fechamentos', opcoes.id);
+        const juntadoSnap = await transaction.get(juntadoRef);
+        if (juntadoSnap.exists()) {
+          throw new Error('Já existe um fechamento com este identificador. Tente novamente.');
+        }
+
+        const fechamentoJuntado = montarFechamentoJuntadoDefinitivo(originais, opcoes);
+        transaction.set(
+          juntadoRef,
+          sanitizarParaFirestore({ ...fechamentoJuntado, postoId }) as Record<string, unknown>
+        );
+        montarOriginaisArquivados(originais, fechamentoJuntado.id, opcoes.agora).forEach(
+          (originalArquivado) => {
+            const ref = doc(db, 'postos', postoId, 'fechamentos', originalArquivado.id);
+            transaction.set(
+              ref,
+              sanitizarParaFirestore({ ...originalArquivado, postoId }) as Record<
+                string,
+                unknown
+              >,
+              { merge: true }
+            );
+          }
+        );
+        return fechamentoJuntado;
+      });
+    } catch (err) {
+      if (err instanceof Error && !isFirestorePermissionDenied(err)) {
+        throw err;
+      }
+      handleFirestoreError(err, OperationType.WRITE, path);
+      throw err;
+    }
+  }
+
+  /**
+   * Desfaz uma junção definitiva, em transação: relê o fechamento juntado e
+   * os originais, revalida, restaura os originais (desarquiva) e remove o
+   * fechamento juntado — tudo ou nada.
+   */
+  async desfazerJuncaoDefinitiva(
+    postoId: string,
+    fechamentoJuntadoSelecionado: FechamentoCaixa,
+    agora: string
+  ): Promise<void> {
+    const path = `postos/${postoId}/fechamentos`;
+    try {
+      await runTransaction(db, async (transaction) => {
+        const juntadoRef = doc(
+          db,
+          'postos',
+          postoId,
+          'fechamentos',
+          fechamentoJuntadoSelecionado.id
+        );
+        const juntadoSnap = await transaction.get(juntadoRef);
+        if (!juntadoSnap.exists()) {
+          throw new Error('O fechamento juntado não existe mais no servidor.');
+        }
+        const fechamentoJuntado = {
+          id: juntadoSnap.id,
+          ...juntadoSnap.data(),
+        } as FechamentoCaixa;
+
+        const originais: FechamentoCaixa[] = [];
+        for (const id of fechamentoJuntado.juncaoOrigemIds || []) {
+          const ref = doc(db, 'postos', postoId, 'fechamentos', id);
+          const snap = await transaction.get(ref);
+          if (snap.exists()) {
+            originais.push({ id: snap.id, ...snap.data() } as FechamentoCaixa);
+          }
+        }
+
+        const erros = validarDesfazerJuncao(fechamentoJuntado, originais);
+        if (erros.length > 0) {
+          throw new Error(erros.join(' '));
+        }
+
+        montarOriginaisRestaurados(originais, agora).forEach((restaurado) => {
+          const ref = doc(db, 'postos', postoId, 'fechamentos', restaurado.id);
+          transaction.set(
+            ref,
+            sanitizarParaFirestore({ ...restaurado, postoId }) as Record<string, unknown>,
+            { merge: true }
+          );
+        });
+        transaction.delete(juntadoRef);
+      });
+    } catch (err) {
+      if (err instanceof Error && !isFirestorePermissionDenied(err)) {
+        throw err;
+      }
       handleFirestoreError(err, OperationType.WRITE, path);
     }
   }

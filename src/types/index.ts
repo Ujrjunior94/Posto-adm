@@ -336,6 +336,18 @@ export interface EscalaPattern {
 
 export type TipoDiferenca = 'SEM_DIFERENCA' | 'SOBRA' | 'FALTA';
 
+/** Trecho de um bico dentro de um fechamento criado por junção definitiva. */
+export interface TrechoJuncaoBico {
+  fechamentoId: string;
+  data: string;
+  turno: string;
+  encerranteInicial: number;
+  encerranteFinal: number;
+  litrosVendidos: number;
+  precoLitro: number;
+  valorTotal: number;
+}
+
 export interface ItemEncerranteBico {
   bicoId: string;
   numeroBico: number;
@@ -348,6 +360,12 @@ export interface ItemEncerranteBico {
   litrosVendidos: number;
   precoLitro: number;
   valorTotal: number;
+  /**
+   * Só em fechamento de junção definitiva com preço alterado entre os
+   * originais: detalha cada trecho com seu preço, sem perder valor/litros.
+   * Nesse caso precoLitro é o preço efetivo (valorTotal / litrosVendidos).
+   */
+  trechosJuncao?: TrechoJuncaoBico[];
   precoBase?: number;
   temDesconto?: boolean;
   tipoDesconto?: 'VALOR' | 'PERCENTUAL';
@@ -392,6 +410,20 @@ export interface FechamentoCaixa {
   status: 'ABERTO' | 'CONFERIDO' | 'CONTESTADO';
   criadoEm: string;
   atualizadoEm: string;
+  // ---- Junção definitiva de fechamentos ----
+  /** true quando este fechamento é o resultado salvo de uma junção definitiva. */
+  juncaoDefinitiva?: boolean;
+  /** IDs dos fechamentos originais que foram juntados neste. */
+  juncaoOrigemIds?: string[];
+  /** Rótulos (data • turno) dos originais, na sequência. */
+  juncaoOrigemRotulos?: string[];
+  /**
+   * Preenchidos nos fechamentos ORIGINAIS depois da junção definitiva:
+   * eles ficam arquivados (não apagados), fora da lista principal e dos
+   * totais, para não contar em dobro. null/ausente = fechamento ativo.
+   */
+  juntadoEm?: string | null;
+  juntadoNoId?: string | null;
 }
 
 export type RegraDistribuicao = 'SOMENTE_RESPONSAVEL' | 'PARTICIPANTES_SELECIONADOS' | 'DISTRIBUICAO_PROPORCIONAL' | 'DIVISAO_IGUALITARIA' | 'PERSONALIZADA';

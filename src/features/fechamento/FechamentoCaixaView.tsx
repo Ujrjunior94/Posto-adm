@@ -27,6 +27,11 @@ import { ModalNovoFechamento } from './ModalNovoFechamento';
 import { ModalDetalhesFechamento } from './ModalDetalhesFechamento';
 import { ModalFechamentosJuntados } from './ModalFechamentosJuntados';
 import {
+  fechamentoEstaArquivado,
+  filtrarFechamentosAtivos,
+  rotuloOrigemJuncao,
+} from '../../utils/juntarFechamentos';
+import {
   DollarSign,
   AlertCircle,
   Plus,
@@ -80,9 +85,20 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   const [excluindoFechamento, setExcluindoFechamento] = useState(false);
   const [avisoInline, setAvisoInline] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null);
 
-  // Seleção para juntar fechamentos (visão combinada, sem alterar os originais)
+  // Seleção para juntar fechamentos (visão combinada + junção definitiva)
   const [idsSelecionadosJuntar, setIdsSelecionadosJuntar] = useState<string[]>([]);
   const [isModalJuntados, setIsModalJuntados] = useState(false);
+  // Originais arquivados por junção definitiva ficam fora da lista/totais
+  const [mostrarArquivados, setMostrarArquivados] = useState(false);
+  const [fechamentoParaDesfazerJuncao, setFechamentoParaDesfazerJuncao] =
+    useState<FechamentoCaixa | null>(null);
+  const [desfazendoJuncao, setDesfazendoJuncao] = useState(false);
+
+  const fechamentosAtivos = useMemo(
+    () => filtrarFechamentosAtivos(fechamentos),
+    [fechamentos]
+  );
+  const totalArquivados = fechamentos.length - fechamentosAtivos.length;
 
   const alternarSelecaoJuntar = (id: string, marcado: boolean) => {
     setIdsSelecionadosJuntar((prev) =>
@@ -94,6 +110,74 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
     () => fechamentos.filter((f) => idsSelecionadosJuntar.includes(f.id)),
     [fechamentos, idsSelecionadosJuntar]
   );
+
+  // Junção definitiva: transação no servidor cria o fechamento único e
+  // arquiva os originais (sem apagar). Erro sobe para o modal mostrar.
+  const handleSalvarJuncaoDefinitiva = async (selecionados: FechamentoCaixa[]) => {
+    const agora = new Date().toISOString();
+    const id = `fechamento-juntado-${Date.now()}`;
+    const juntado = await repoFechamento.juntarFechamentosDefinitivo(postoId, selecionados, {
+      id,
+      agora,
+      conferidoPor: userProfile?.nome || 'Gerente',
+    });
+    await registrarAuditoria(
+      postoId,
+      userProfile?.uid || 'anon',
+      userProfile?.nome || 'Operador',
+      'FECHAMENTO_CAIXA',
+      'FechamentoCaixa',
+      juntado.id,
+      'CREATE',
+      null,
+      juntado as unknown as Record<string, unknown>
+    );
+    setIdsSelecionadosJuntar([]);
+    setAvisoInline({
+      tipo: 'info',
+      texto: `Junção definitiva salva: ${rotuloOrigemJuncao(juntado)} virou um fechamento único e os originais foram arquivados.`,
+    });
+    await onReload();
+  };
+
+  const confirmarDesfazerJuncao = async () => {
+    if (!fechamentoParaDesfazerJuncao) return;
+    setDesfazendoJuncao(true);
+    try {
+      await repoFechamento.desfazerJuncaoDefinitiva(
+        postoId,
+        fechamentoParaDesfazerJuncao,
+        new Date().toISOString()
+      );
+      await registrarAuditoria(
+        postoId,
+        userProfile?.uid || 'anon',
+        userProfile?.nome || 'Operador',
+        'FECHAMENTO_CAIXA',
+        'FechamentoCaixa',
+        fechamentoParaDesfazerJuncao.id,
+        'DELETE',
+        fechamentoParaDesfazerJuncao as unknown as Record<string, unknown>,
+        null
+      );
+      setFechamentoParaDesfazerJuncao(null);
+      setAvisoInline({
+        tipo: 'info',
+        texto: 'Junção desfeita: os fechamentos originais voltaram para a lista.',
+      });
+      await onReload();
+    } catch (err) {
+      setAvisoInline({
+        tipo: 'erro',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível desfazer a junção. Nada foi alterado; tente novamente.',
+      });
+    } finally {
+      setDesfazendoJuncao(false);
+    }
+  };
 
   // Filtros de listagem
   const [busca, setBusca] = useState('');
@@ -110,15 +194,23 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
   // Fechamentos ordenados do mais recente ao mais antigo
   const fechamentosOrdenados = useMemo(
-    () => ordenarFechamentosMaisRecentes(fechamentos),
-    [fechamentos]
+    () =>
+      ordenarFechamentosMaisRecentes(
+        mostrarArquivados ? fechamentos : fechamentosAtivos
+      ),
+    [fechamentos, fechamentosAtivos, mostrarArquivados]
+  );
+  // Para encerrante atual/sequência, só fechamentos ativos contam
+  const fechamentosAtivosOrdenados = useMemo(
+    () => ordenarFechamentosMaisRecentes(fechamentosAtivos),
+    [fechamentosAtivos]
   );
 
   // Bicos ordenados em ordem crescente e atualizados dinamicamente com o último encerrante e preço efetivo
   const bicosOrdenadosDinamicos = useMemo(() => {
     return ordenarBicosCrescente(bicos).map((bico) => {
       const precoInfo = calcularPrecoEfetivoBico(bico);
-      const encerranteAtual = obterEncerranteInicialBico(bico, fechamentosOrdenados);
+      const encerranteAtual = obterEncerranteInicialBico(bico, fechamentosAtivosOrdenados);
       return {
         ...bico,
         precoEfetivo: precoInfo.precoFinal,
@@ -126,7 +218,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
         encerranteAtual,
       };
     });
-  }, [bicos, fechamentosOrdenados]);
+  }, [bicos, fechamentosAtivosOrdenados]);
 
   // Mantém o fechamento selecionado em detalhes sempre atualizado em tempo real
   const fechamentoDetalhesAtual = useMemo(() => {
@@ -153,22 +245,22 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
 
   // Indicadores Consolidados
   const totalLitrosGeral = useMemo(() => {
-    return fechamentos.reduce((acc, f) => acc + (f.totalLitrosBicos || 0), 0);
-  }, [fechamentos]);
+    return fechamentosAtivos.reduce((acc, f) => acc + (f.totalLitrosBicos || 0), 0);
+  }, [fechamentosAtivos]);
 
   const totalVendasBombasGeral = useMemo(() => {
-    return fechamentos.reduce((acc, f) => acc + (f.totalConferido || 0), 0);
-  }, [fechamentos]);
+    return fechamentosAtivos.reduce((acc, f) => acc + (f.totalConferido || 0), 0);
+  }, [fechamentosAtivos]);
 
   const totalRecolhidoGeral = useMemo(() => {
-    return fechamentos.reduce((acc, f) => acc + (f.totalInformado || 0), 0);
-  }, [fechamentos]);
+    return fechamentosAtivos.reduce((acc, f) => acc + (f.totalInformado || 0), 0);
+  }, [fechamentosAtivos]);
 
   const totalFaltasGeral = useMemo(() => {
-    return fechamentos
+    return fechamentosAtivos
       .filter((f) => f.tipoDiferenca === 'FALTA')
       .reduce((acc, f) => acc + Math.abs(f.diferenca), 0);
-  }, [fechamentos]);
+  }, [fechamentosAtivos]);
 
   // Frentistas escalados no período da ocorrência selecionada
   const escaladosNoPeriodo = useMemo(() => {
@@ -287,12 +379,28 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
   };
 
   const handleEditarFechamento = (fechamento: FechamentoCaixa) => {
+    if (fechamentoEstaArquivado(fechamento) || fechamento.juncaoDefinitiva) {
+      setAvisoInline({
+        tipo: 'erro',
+        texto:
+          'Fechamento de junção definitiva não é alterado direto. Desfaça a junção para voltar aos originais.',
+      });
+      return;
+    }
     setAvisoInline(null);
     setFechamentoParaEditar(fechamento);
     setIsModalNovoFechamento(true);
   };
 
   const handleExcluirFechamento = (fechamento: FechamentoCaixa) => {
+    if (fechamentoEstaArquivado(fechamento) || fechamento.juncaoDefinitiva) {
+      setAvisoInline({
+        tipo: 'erro',
+        texto:
+          'Fechamento de junção definitiva não é excluído direto. Use “Desfazer junção” para restaurar os originais.',
+      });
+      return;
+    }
     setAvisoInline(null);
     setFechamentoParaExcluir(fechamento);
   };
@@ -581,9 +689,22 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             <Receipt className="w-4 h-4 text-emerald-600" />
             Histórico Detalhado de Fechamentos Realizados ({fechamentosFiltrados.length})
           </div>
-          <span className="text-[11px] text-slate-400">
-            Marque 2 ou mais fechamentos para juntar e ver sobra/falta do conjunto
-          </span>
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-[11px] text-slate-400">
+              Marque 2 ou mais fechamentos para juntar e ver sobra/falta do conjunto
+            </span>
+            {totalArquivados > 0 && (
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer min-h-[32px]">
+                <input
+                  type="checkbox"
+                  checked={mostrarArquivados}
+                  onChange={(e) => setMostrarArquivados(e.target.checked)}
+                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                Mostrar arquivados de junção ({totalArquivados})
+              </label>
+            )}
+          </div>
         </div>
 
         {idsSelecionadosJuntar.length > 0 && (
@@ -630,8 +751,9 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                       <input
                         type="checkbox"
                         checked={idsSelecionadosJuntar.includes(f.id)}
+                        disabled={fechamentoEstaArquivado(f) || Boolean(f.juncaoDefinitiva)}
                         onChange={(e) => alternarSelecaoJuntar(f.id, e.target.checked)}
-                        className="mt-1 w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                        className="mt-1 w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0 disabled:opacity-40"
                         aria-label={`Selecionar fechamento de ${f.data} ${f.turno} para juntar`}
                       />
                       <span>
@@ -639,6 +761,16 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                           Juntar
                         </span>
                         <span className="block font-bold text-sm text-slate-900">{f.funcionarioNome}</span>
+                        {f.juncaoDefinitiva && (
+                          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                            Junção definitiva
+                          </span>
+                        )}
+                        {fechamentoEstaArquivado(f) && (
+                          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                            Arquivado — juntado
+                          </span>
+                        )}
                       </span>
                     </label>
                     <div className="text-xs text-slate-500 text-right">
@@ -749,6 +881,16 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                         Rateio de Falta
                       </button>
                     )}
+                    {f.juncaoDefinitiva && (
+                      <button
+                        type="button"
+                        onClick={() => setFechamentoParaDesfazerJuncao(f)}
+                        className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Desfazer junção
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -790,14 +932,25 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                         <input
                           type="checkbox"
                           checked={idsSelecionadosJuntar.includes(f.id)}
+                          disabled={fechamentoEstaArquivado(f) || Boolean(f.juncaoDefinitiva)}
                           onChange={(e) => alternarSelecaoJuntar(f.id, e.target.checked)}
-                          className="w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          className="w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer disabled:opacity-40"
                           aria-label={`Selecionar fechamento de ${f.data} ${f.turno} para juntar`}
                         />
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="font-bold text-slate-900">{f.data}</div>
                         <div className="text-[11px] text-slate-400">{f.turno}</div>
+                        {f.juncaoDefinitiva && (
+                          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                            Junção definitiva
+                          </span>
+                        )}
+                        {fechamentoEstaArquivado(f) && (
+                          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                            Arquivado — juntado
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-5 py-3.5">
@@ -916,6 +1069,17 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
                               Ocorrência
                             </button>
                           )}
+                          {f.juncaoDefinitiva && (
+                            <button
+                              type="button"
+                              onClick={() => setFechamentoParaDesfazerJuncao(f)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition"
+                              title="Desfazer junção definitiva e restaurar os originais"
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              Desfazer junção
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -932,6 +1096,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
         isOpen={isModalJuntados}
         fechamentos={fechamentosSelecionadosJuntar}
         onClose={() => setIsModalJuntados(false)}
+        onSalvarDefinitiva={handleSalvarJuncaoDefinitiva}
       />
 
       {/* Modal Novo / Alterar Fechamento */}
@@ -945,7 +1110,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
         tanques={tanques}
         funcionarios={funcionarios}
         escalas={escalas}
-        fechamentos={fechamentos}
+        fechamentos={fechamentosAtivos}
         postoId={postoId}
         userProfile={userProfile}
         fechamentoParaEditar={fechamentoParaEditar}
@@ -965,6 +1130,46 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
         }}
         onAbrirOcorrencia={abrirOcorrenciaParaFechamento}
       />
+
+      {/* Modal Confirmação de Desfazer Junção Definitiva */}
+      {fechamentoParaDesfazerJuncao && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Layers className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Desfazer junção definitiva?</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Os fechamentos originais (
+                  {(fechamentoParaDesfazerJuncao.juncaoOrigemRotulos || []).join(' + ')})
+                  voltam para a lista e o fechamento juntado é removido. Nada dos originais
+                  foi apagado.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={desfazendoJuncao}
+                onClick={() => setFechamentoParaDesfazerJuncao(null)}
+                className="min-h-[40px] px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={desfazendoJuncao}
+                onClick={confirmarDesfazerJuncao}
+                className="min-h-[40px] px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold disabled:opacity-50"
+              >
+                {desfazendoJuncao ? 'Desfazendo...' : 'Confirmar e desfazer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Confirmação de Exclusão de Fechamento */}
       {fechamentoParaExcluir && (

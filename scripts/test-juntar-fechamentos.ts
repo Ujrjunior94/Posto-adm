@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { FechamentoCaixa } from '../src/types';
 import {
+  fechamentoEstaArquivado,
+  filtrarFechamentosAtivos,
   juntarFechamentos,
+  montarFechamentoJuntadoDefinitivo,
+  montarOriginaisArquivados,
+  montarOriginaisRestaurados,
   ordenarFechamentosSequencia,
   resumirPorCombustivel,
+  validarDesfazerJuncao,
+  validarJuncaoDefinitiva,
 } from '../src/utils/juntarFechamentos';
 
 let total = 0;
@@ -325,6 +332,107 @@ runTest('Originais não são alterados pela junção', () => {
   assert.equal(JSON.stringify(t1), copiaT1);
   assert.equal(JSON.stringify(t2), copiaT2);
 });
+
+runTest('Junção definitiva monta fechamento único T1+T2 com preço alterado', () => {
+  const juntado = montarFechamentoJuntadoDefinitivo([fechamentoT2(), fechamentoT1()], {
+    id: 'fech-juntado-14',
+    agora: '2026-12-15T12:00:00Z',
+    conferidoPor: 'Junior',
+  });
+  // Data/turno do primeiro da sequência.
+  assert.equal(juntado.data, '2026-12-14');
+  assert.equal(juntado.turno, 'Turno 1 - Manhã (06h - 14h)');
+  assert.equal(juntado.juncaoDefinitiva, true);
+  assert.deepEqual(juntado.juncaoOrigemIds, ['fech-14-t1', 'fech-14-t2']);
+  assert.ok(juntado.observacao?.includes('Junção definitiva de 14/12/2026 Turno 1 + 14/12/2026 Turno 2'));
+  // Sobra +50 e falta -80 viram falta combinada de 30.
+  assert.equal(juntado.totalInformado, 2670);
+  assert.equal(juntado.totalConferido, 2700);
+  assert.equal(juntado.diferenca, -30);
+  assert.equal(juntado.tipoDiferenca, 'FALTA');
+  assert.equal(juntado.recolhimento.totalRecolhido, 2670);
+  assert.equal(juntado.outrasVendasPista, 55);
+  // Bicos crescentes, inicial do primeiro e final do último.
+  assert.deepEqual(
+    (juntado.encerrantesBicos || []).map((i) => i.numeroBico),
+    [1, 2]
+  );
+  const bico1 = (juntado.encerrantesBicos || [])[0];
+  assert.equal(bico1.encerranteInicial, 1000);
+  assert.equal(bico1.encerranteFinal, 1350);
+  assert.equal(bico1.litrosVendidos, 350);
+  // Valor preservado por trecho, nunca recalculado por um preço só.
+  assert.equal(bico1.valorTotal, 1825);
+  assert.deepEqual(
+    (bico1.trechosJuncao || []).map((t) => [t.litrosVendidos, t.precoLitro, t.valorTotal]),
+    [
+      [200, 5, 1000],
+      [150, 5.5, 825],
+    ]
+  );
+  assert.ok(juntado.observacao?.includes('Preço alterado'));
+});
+
+runTest('Originais arquivados saem dos ativos e não podem ser rejuntados', () => {
+  const t1 = fechamentoT1();
+  const t2 = fechamentoT2();
+  const arquivados = montarOriginaisArquivados([t2, t1], 'fech-juntado-14', '2026-12-15T12:00:00Z');
+  assert.equal(arquivados.length, 2);
+  assert.ok(arquivados.every((f) => fechamentoEstaArquivado(f)));
+  assert.ok(arquivados.every((f) => f.juntadoNoId === 'fech-juntado-14'));
+  // Originais de entrada não são alterados.
+  assert.equal(t1.juntadoNoId, undefined);
+
+  const juntado = montarFechamentoJuntadoDefinitivo([t1, t2], {
+    id: 'fech-juntado-14',
+    agora: '2026-12-15T12:00:00Z',
+    conferidoPor: 'Junior',
+  });
+  // Ativos = só o juntado (sem contar em dobro).
+  const ativos = filtrarFechamentosAtivos([...arquivados, juntado]);
+  assert.deepEqual(ativos.map((f) => f.id), ['fech-juntado-14']);
+
+  // Rejunção bloqueada: arquivado e resultado de junção.
+  assert.ok(validarJuncaoDefinitiva(arquivados).some((e) => e.includes('já foi juntado')));
+  assert.ok(
+    validarJuncaoDefinitiva([juntado, fechamentoT1()]).some((e) =>
+      e.includes('já é resultado de uma junção')
+    )
+  );
+  assert.throws(() =>
+    montarFechamentoJuntadoDefinitivo(arquivados, {
+      id: 'x',
+      agora: '2026-12-15T12:00:00Z',
+      conferidoPor: 'Junior',
+    })
+  );
+  assert.ok(validarJuncaoDefinitiva([fechamentoT1()]).length > 0);
+});
+
+runTest('Desfazer junção restaura originais e valida a origem', () => {
+  const t1 = fechamentoT1();
+  const t2 = fechamentoT2();
+  const juntado = montarFechamentoJuntadoDefinitivo([t1, t2], {
+    id: 'fech-juntado-14',
+    agora: '2026-12-15T12:00:00Z',
+    conferidoPor: 'Junior',
+  });
+  const arquivados = montarOriginaisArquivados([t1, t2], juntado.id, '2026-12-15T12:00:00Z');
+  assert.deepEqual(validarDesfazerJuncao(juntado, arquivados), []);
+
+  const restaurados = montarOriginaisRestaurados(arquivados, '2026-12-15T13:00:00Z');
+  assert.ok(restaurados.every((f) => !fechamentoEstaArquivado(f)));
+  assert.ok(restaurados.every((f) => f.juntadoNoId === null && f.juntadoEm === null));
+  // Valores originais preservados na restauração.
+  assert.equal(restaurados.find((f) => f.id === 'fech-14-t1')?.diferenca, 50);
+  assert.equal(restaurados.find((f) => f.id === 'fech-14-t2')?.diferenca, -80);
+
+  // Desfazer inválido: original faltando ou não arquivado nesta junção.
+  assert.ok(validarDesfazerJuncao(juntado, [arquivados[0]]).length > 0);
+  assert.ok(validarDesfazerJuncao(juntado, [t1, t2]).length > 0);
+  assert.ok(validarDesfazerJuncao(t1, arquivados).length > 0);
+});
+
 
 console.log(`\n${aprovados}/${total} testes aprovados`);
 if (aprovados !== total) {
