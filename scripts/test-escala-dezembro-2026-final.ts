@@ -119,13 +119,33 @@ assert.deepEqual(
 );
 assert.ok(resultado.escalas.filter((e) => e.status === 'FERIAS').every((e) => e.funcionarioNome?.startsWith('Eloy')));
 
-// Não grava nada se faltar cadastro ou houver nome ambíguo.
+// Quem falta é cadastrado junto, sem duplicar quem já existe.
+assert.deepEqual(resultado.funcionariosParaCadastrar, []);
 const semEloy = montarEscalaDezembro2026Final({
   postoId: 'posto-1',
   funcionarios: funcionarios.filter((f) => !f.nome.startsWith('Eloy')),
+  agora: '2026-12-16T14:00:00.000Z',
 });
 assert.deepEqual(semEloy.naoEncontrados, ['Eloy']);
-assert.equal(semEloy.escalas.length, 0);
+assert.equal(semEloy.escalas.length, 248);
+assert.equal(semEloy.funcionariosParaCadastrar.length, 1);
+assert.equal(semEloy.funcionariosParaCadastrar[0].nome, 'Eloy');
+assert.equal(semEloy.funcionariosParaCadastrar[0].id, 'func-escala-dez2026-eloy');
+assert.equal(semEloy.funcionariosParaCadastrar[0].cargo, 'Frentista');
+assert.equal(semEloy.funcionariosParaCadastrar[0].status, 'ATIVO');
+assert.ok(
+  semEloy.escalas
+    .filter((e) => e.funcionarioNome === 'Eloy')
+    .every((e) => e.funcionarioId === 'func-escala-dez2026-eloy')
+);
+
+const semNinguem = montarEscalaDezembro2026Final({
+  postoId: 'posto-1',
+  funcionarios: [],
+  agora: '2026-12-16T14:00:00.000Z',
+});
+assert.equal(semNinguem.funcionariosParaCadastrar.length, 8);
+assert.equal(semNinguem.escalas.length, 248);
 
 const ambiguo = montarEscalaDezembro2026Final({
   postoId: 'posto-1',

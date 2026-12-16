@@ -295,17 +295,10 @@ export const PlannerView: React.FC<PlannerProps> = ({
       usuarioNome: userProfile?.nome || 'Operador',
     });
 
-    if (montagem.naoEncontrados.length > 0 || montagem.ambiguos.length > 0) {
-      const partes: string[] = [];
-      if (montagem.naoEncontrados.length > 0) {
-        partes.push(`não encontrei no cadastro: ${montagem.naoEncontrados.join(', ')}`);
-      }
-      if (montagem.ambiguos.length > 0) {
-        partes.push(`há mais de um cadastro com o mesmo nome: ${montagem.ambiguos.join(', ')}`);
-      }
+    if (montagem.ambiguos.length > 0) {
       setMensagemUndo({
         tipo: 'erro',
-        texto: `Nada foi gravado. Para vincular a escala de dezembro, ${partes.join('; ')}. Confira o cadastro de funcionários e tente de novo.`,
+        texto: `Nada foi gravado. Há mais de um cadastro com o mesmo nome: ${montagem.ambiguos.join(', ')}. Confira o cadastro de funcionários e tente de novo.`,
       });
       return;
     }
@@ -317,6 +310,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
     const idsNovosSet = new Set(idsNovos);
 
     const jaVinculada =
+      montagem.funcionariosParaCadastrar.length === 0 &&
       escalasDezembro.length === montagem.escalas.length &&
       montagem.escalas.every((nova) => {
         const atual = escalasDezembro.find(
@@ -341,10 +335,18 @@ export const PlannerView: React.FC<PlannerProps> = ({
       return;
     }
 
+    const textoCadastro =
+      montagem.funcionariosParaCadastrar.length > 0
+        ? `\n\nTambém serão cadastrados os funcionários que ainda não estão no app: ${montagem.funcionariosParaCadastrar
+            .map((f) => f.nome)
+            .join(', ')} (cadastro básico de frentista da pista, para completar CPF, telefone e admissão depois). Quem já está cadastrado não é duplicado.`
+        : '\n\nOs 8 funcionários já estão cadastrados e não serão duplicados.';
+
     const confirmado = window.confirm(
       `Vincular a escala final de dezembro/2026 no Planner?\n\n` +
-        `Serão gravados 248 registros (31 dias × 8 funcionários: Dean, Lucas, João, Antônio, Robson, Eduardo, Rogério e Eloy), substituindo os ${escalasDezembro.length} registros de dezembro que estiverem no app. Os outros meses não mudam.\n\n` +
-        `Dias 01 a 15 ficam com os horários antigos e, a partir de 16/12, valem os horários novos da 5x2. Se precisar, dá para desfazer em "Restaurar escala anterior".`
+        `Serão gravados 248 registros (31 dias × 8 funcionários: Dean, Lucas, João, Antônio, Robson, Eduardo, Rogério e Eloy), substituindo os ${escalasDezembro.length} registros de dezembro que estiverem no app. Os outros meses não mudam.` +
+        textoCadastro +
+        `\n\nDias 01 a 15 ficam com os horários antigos e, a partir de 16/12, valem os horários novos da 5x2. Se precisar, dá para desfazer a escala em "Restaurar escala anterior".`
     );
     if (!confirmado) return;
 
@@ -359,6 +361,10 @@ export const PlannerView: React.FC<PlannerProps> = ({
         escalasDezembro,
         idsRealmenteNovos
       );
+
+      if (montagem.funcionariosParaCadastrar.length > 0) {
+        await repoFunc.saveBatch(postoId, montagem.funcionariosParaCadastrar);
+      }
 
       await repoEscala.saveBatch(postoId, montagem.escalas);
 
@@ -383,6 +389,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
             mesReferencia: MES_ESCALA_DEZEMBRO_2026,
             totalRegistros: montagem.escalas.length,
             funcionarios: montagem.vinculados.map((f) => f.nome),
+            funcionariosCadastradosAgora: montagem.funcionariosParaCadastrar.map((f) => f.nome),
           }
         );
       } catch {
@@ -394,7 +401,10 @@ export const PlannerView: React.FC<PlannerProps> = ({
         tipo: 'sucesso',
         texto:
           'Escala final de dezembro/2026 vinculada no Planner: 248 registros gravados, substituindo dezembro. ' +
-          'Confira a grade abaixo; se precisar desfazer, use "Restaurar escala anterior".',
+          (montagem.funcionariosParaCadastrar.length > 0
+            ? `Funcionários cadastrados agora: ${montagem.funcionariosParaCadastrar.map((f) => f.nome).join(', ')}. `
+            : 'Os 8 funcionários já estavam cadastrados. ') +
+          'Confira a grade abaixo; se precisar desfazer a escala, use "Restaurar escala anterior".',
       });
       await onReload();
     } catch (err: any) {

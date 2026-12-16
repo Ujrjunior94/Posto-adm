@@ -108,9 +108,22 @@ export interface ResultadoMontagemEscalaDezembro2026 {
   naoEncontrados: string[];
   /** Nomes da escala com mais de um funcionário cadastrado correspondente. */
   ambiguos: string[];
-  /** Funcionários cadastrados vinculados, na ordem da escala. */
+  /** Funcionários vinculados (já cadastrados ou a cadastrar), na ordem da escala. */
   vinculados: Funcionario[];
+  /** Cadastros novos a gravar para quem ainda não estava cadastrado. */
+  funcionariosParaCadastrar: Funcionario[];
 }
+
+const TURNO_PREFERENCIAL_POR_NOME: Record<string, string> = {
+  Dean: 'Turno 1 - Manhã (06h - 15h24)',
+  Lucas: 'Turno 1 - Manhã (06h - 15h24)',
+  João: 'Turno 1 - Manhã (06h - 15h24)',
+  Antônio: 'Turno 2 - Tarde (13h - 22h24)',
+  Robson: 'Turno 2 - Tarde (13h - 22h24)',
+  Eduardo: 'Turno 2 - Tarde (13h - 22h24)',
+  Rogério: 'Turno 3 - Noite (22h - 07h24)',
+  Eloy: 'Turno 3 - Noite (22h - 07h24)',
+};
 
 function turnoEHorario(codigo: string, dia: number): {
   turno: string;
@@ -150,11 +163,13 @@ function turnoEHorario(codigo: string, dia: number): {
 }
 
 /**
- * Monta os 248 registros da escala final, vinculados aos funcionários já
- * cadastrados (casamento pelo primeiro nome, sem acento). Não cria
- * funcionário novo: se alguém não estiver cadastrado ou houver dois
- * cadastros com o mesmo primeiro nome, devolve o nome em
- * naoEncontrados/ambiguos e nenhum registro deve ser gravado.
+ * Monta os 248 registros da escala final, vinculados aos funcionários
+ * cadastrados (casamento pelo primeiro nome, sem acento). Quem ainda não
+ * estiver cadastrado entra em funcionariosParaCadastrar, com cadastro
+ * básico a completar depois (CPF, telefone e admissão), para ser gravado
+ * junto com a escala sem duplicar quem já existe. Se houver dois cadastros
+ * com o mesmo primeiro nome, devolve o nome em ambiguos e nenhum registro
+ * deve ser gravado.
  */
 export function montarEscalaDezembro2026Final(params: {
   postoId: string;
@@ -169,12 +184,33 @@ export function montarEscalaDezembro2026Final(params: {
   const vinculados: Funcionario[] = [];
   const naoEncontrados: string[] = [];
   const ambiguos: string[] = [];
+  const funcionariosParaCadastrar: Funcionario[] = [];
 
   for (const nome of FUNCIONARIOS_ESCALA_DEZEMBRO_2026) {
     const alvo = primeiroNome(nome);
     const candidatos = ativos.filter((f) => primeiroNome(f.nome) === alvo);
     if (candidatos.length === 0) {
       naoEncontrados.push(nome);
+      const novoFuncionario: Funcionario = {
+        id: `func-escala-dez2026-${alvo}`,
+        postoId: params.postoId,
+        nome,
+        cpf: '—',
+        matricula: `ESC-${alvo.toUpperCase()}`,
+        telefone: '—',
+        cargo: 'Frentista',
+        funcao: 'Frentista',
+        setor: 'Pista',
+        status: 'ATIVO',
+        dataAdmissao: agora.slice(0, 10),
+        turnoPreferencial: TURNO_PREFERENCIAL_POR_NOME[nome] || 'Turno 1 - Manhã (06h - 15h24)',
+        observacoes:
+          'Cadastrado ao vincular a escala final de dezembro/2026. Completar CPF, telefone, nome completo e data de admissão.',
+        criadoEm: agora,
+        atualizadoEm: agora,
+      };
+      funcionariosParaCadastrar.push(novoFuncionario);
+      vinculados.push(novoFuncionario);
     } else if (candidatos.length > 1) {
       ambiguos.push(nome);
     } else {
@@ -182,8 +218,8 @@ export function montarEscalaDezembro2026Final(params: {
     }
   }
 
-  if (naoEncontrados.length > 0 || ambiguos.length > 0) {
-    return { escalas: [], naoEncontrados, ambiguos, vinculados };
+  if (ambiguos.length > 0) {
+    return { escalas: [], naoEncontrados, ambiguos, vinculados, funcionariosParaCadastrar: [] };
   }
 
   const existentesPorFuncData = new Map<string, Escala>();
@@ -247,5 +283,5 @@ export function montarEscalaDezembro2026Final(params: {
     });
   });
 
-  return { escalas, naoEncontrados, ambiguos, vinculados };
+  return { escalas, naoEncontrados, ambiguos, vinculados, funcionariosParaCadastrar };
 }
