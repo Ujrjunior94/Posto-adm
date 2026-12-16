@@ -280,6 +280,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
 
   const [limpandoPlanner, setLimpandoPlanner] = useState(false);
   const [vinculandoEscalaDezembro, setVinculandoEscalaDezembro] = useState(false);
+  const [confirmacaoVinculoDezembroAberta, setConfirmacaoVinculoDezembroAberta] = useState(false);
 
   // Vincula a escala final de dezembro/2026 aprovada, substituindo só dezembro.
   const handleVincularEscalaDezembro2026 = async () => {
@@ -335,20 +336,32 @@ export const PlannerView: React.FC<PlannerProps> = ({
       return;
     }
 
-    const textoCadastro =
-      montagem.funcionariosParaCadastrar.length > 0
-        ? `\n\nTambém serão cadastrados os funcionários que ainda não estão no app: ${montagem.funcionariosParaCadastrar
-            .map((f) => f.nome)
-            .join(', ')} (cadastro básico de frentista da pista, para completar CPF, telefone e admissão depois). Quem já está cadastrado não é duplicado.`
-        : '\n\nOs 8 funcionários já estão cadastrados e não serão duplicados.';
+    setConfirmacaoVinculoDezembroAberta(true);
+  };
 
-    const confirmado = window.confirm(
-      `Vincular a escala final de dezembro/2026 no Planner?\n\n` +
-        `Serão gravados 248 registros (31 dias × 8 funcionários: Dean, Lucas, João, Antônio, Robson, Eduardo, Rogério e Eloy), substituindo os ${escalasDezembro.length} registros de dezembro que estiverem no app. Os outros meses não mudam.` +
-        textoCadastro +
-        `\n\nDias 01 a 15 ficam com os horários antigos e, a partir de 16/12, valem os horários novos da 5x2. Se precisar, dá para desfazer a escala em "Restaurar escala anterior".`
+  const executarVinculoEscalaDezembro2026 = async () => {
+    if (!postoId) return;
+
+    const montagem = montarEscalaDezembro2026Final({
+      postoId,
+      funcionarios,
+      escalasExistentes: escalas,
+      usuarioNome: userProfile?.nome || 'Operador',
+    });
+    if (montagem.ambiguos.length > 0) {
+      setConfirmacaoVinculoDezembroAberta(false);
+      setMensagemUndo({
+        tipo: 'erro',
+        texto: `Nada foi gravado. Há mais de um cadastro com o mesmo nome: ${montagem.ambiguos.join(', ')}.`,
+      });
+      return;
+    }
+
+    const escalasDezembro = escalas.filter(
+      (e) => e.data && e.data.startsWith(MES_ESCALA_DEZEMBRO_2026)
     );
-    if (!confirmado) return;
+    const idsNovos = montagem.escalas.map((e) => e.id);
+    const idsNovosSet = new Set(idsNovos);
 
     setVinculandoEscalaDezembro(true);
     try {
@@ -414,6 +427,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
       });
     } finally {
       setVinculandoEscalaDezembro(false);
+      setConfirmacaoVinculoDezembroAberta(false);
     }
   };
 
@@ -1504,6 +1518,18 @@ export const PlannerView: React.FC<PlannerProps> = ({
       setSalvandoVinculo(false);
     }
   };
+
+  const previewVinculoDezembro = confirmacaoVinculoDezembroAberta
+    ? montarEscalaDezembro2026Final({
+        postoId,
+        funcionarios,
+        escalasExistentes: escalas,
+        usuarioNome: userProfile?.nome || 'Operador',
+      })
+    : null;
+  const totalRegistrosDezembroAtual = escalas.filter(
+    (e) => e.data && e.data.startsWith(MES_ESCALA_DEZEMBRO_2026)
+  ).length;
 
   return (
     <div className="space-y-5">
@@ -2833,6 +2859,73 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
           await onReload();
         }}
       />
+
+      {/* MODAL CONFIRMAR VÍNCULO DA ESCALA FINAL DE DEZEMBRO/2026 */}
+      {confirmacaoVinculoDezembroAberta && previewVinculoDezembro && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Vincular escala final de dezembro/2026?</h3>
+                <p className="text-xs text-slate-300">Confira antes de gravar no Planner.</p>
+              </div>
+              <button
+                type="button"
+                disabled={vinculandoEscalaDezembro}
+                onClick={() => setConfirmacaoVinculoDezembroAberta(false)}
+                className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-sm text-slate-700">
+              <p>
+                Serão gravados <strong>248 registros</strong> (31 dias × 8 funcionários: Dean, Lucas,
+                João, Antônio, Robson, Eduardo, Rogério e Eloy), substituindo os{' '}
+                <strong>{totalRegistrosDezembroAtual} registros</strong> de dezembro que estiverem no
+                app. Os outros meses não mudam.
+              </p>
+              {previewVinculoDezembro.funcionariosParaCadastrar.length > 0 ? (
+                <p>
+                  Também serão cadastrados os funcionários que ainda não estão no app:{' '}
+                  <strong>
+                    {previewVinculoDezembro.funcionariosParaCadastrar.map((f) => f.nome).join(', ')}
+                  </strong>{' '}
+                  (cadastro básico de frentista da pista, para completar CPF, telefone e admissão
+                  depois). Quem já está cadastrado não é duplicado.
+                </p>
+              ) : (
+                <p>Os 8 funcionários já estão cadastrados e não serão duplicados.</p>
+              )}
+              <p>
+                Dias 01 a 15 ficam com os horários antigos e, a partir de 16/12, valem os horários
+                novos da 5x2. Se precisar, dá para desfazer a escala em “Restaurar escala anterior”.
+              </p>
+            </div>
+
+            <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button
+                type="button"
+                disabled={vinculandoEscalaDezembro}
+                onClick={() => setConfirmacaoVinculoDezembroAberta(false)}
+                className="min-h-[44px] px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-sm font-bold rounded-lg transition disabled:opacity-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={vinculandoEscalaDezembro}
+                onClick={executarVinculoEscalaDezembro2026}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-lg transition disabled:opacity-50 cursor-pointer"
+              >
+                <Link2 className="w-4 h-4" />
+                <span>{vinculandoEscalaDezembro ? 'Gravando...' : 'Confirmar e gravar'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL GERADOR AUTOMÁTICO DE ESCALA (5x2 / 12x36 / 6x1) */}
       {modalGeradorAberto && (
