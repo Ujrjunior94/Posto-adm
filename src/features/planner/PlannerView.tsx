@@ -70,6 +70,10 @@ import {
   construirLinkEmail,
 } from './envioEscalaService';
 import { exportarEscalaPlannerPDF } from '../../utils/pdfGenerator';
+import {
+  MES_ESCALA_DEZEMBRO_2026,
+  montarEscalaDezembro2026Final,
+} from './escalaDezembro2026Final';
 
 const repoEscala = new PostoSubcollectionRepository<Escala>('escalas');
 const repoFunc = new PostoSubcollectionRepository<Funcionario>('funcionarios');
@@ -275,6 +279,133 @@ export const PlannerView: React.FC<PlannerProps> = ({
   };
 
   const [limpandoPlanner, setLimpandoPlanner] = useState(false);
+  const [vinculandoEscalaDezembro, setVinculandoEscalaDezembro] = useState(false);
+
+  // Vincula a escala final de dezembro/2026 aprovada, substituindo só dezembro.
+  const handleVincularEscalaDezembro2026 = async () => {
+    if (!postoId) {
+      setMensagemUndo({ tipo: 'erro', texto: 'Posto não identificado. Entre novamente e tente outra vez.' });
+      return;
+    }
+
+    const montagem = montarEscalaDezembro2026Final({
+      postoId,
+      funcionarios,
+      escalasExistentes: escalas,
+      usuarioNome: userProfile?.nome || 'Operador',
+    });
+
+    if (montagem.naoEncontrados.length > 0 || montagem.ambiguos.length > 0) {
+      const partes: string[] = [];
+      if (montagem.naoEncontrados.length > 0) {
+        partes.push(`não encontrei no cadastro: ${montagem.naoEncontrados.join(', ')}`);
+      }
+      if (montagem.ambiguos.length > 0) {
+        partes.push(`há mais de um cadastro com o mesmo nome: ${montagem.ambiguos.join(', ')}`);
+      }
+      setMensagemUndo({
+        tipo: 'erro',
+        texto: `Nada foi gravado. Para vincular a escala de dezembro, ${partes.join('; ')}. Confira o cadastro de funcionários e tente de novo.`,
+      });
+      return;
+    }
+
+    const escalasDezembro = escalas.filter(
+      (e) => e.data && e.data.startsWith(MES_ESCALA_DEZEMBRO_2026)
+    );
+    const idsNovos = montagem.escalas.map((e) => e.id);
+    const idsNovosSet = new Set(idsNovos);
+
+    const jaVinculada =
+      escalasDezembro.length === montagem.escalas.length &&
+      montagem.escalas.every((nova) => {
+        const atual = escalasDezembro.find(
+          (e) => e.funcionarioId === nova.funcionarioId && e.data === nova.data
+        );
+        return (
+          atual &&
+          atual.codigoOriginal === nova.codigoOriginal &&
+          atual.status === nova.status &&
+          atual.turno === nova.turno &&
+          atual.horarioInicio === nova.horarioInicio &&
+          atual.horarioFim === nova.horarioFim
+        );
+      });
+
+    if (jaVinculada) {
+      setCurrentDate(new Date(2026, 11, 1));
+      setMensagemUndo({
+        tipo: 'sucesso',
+        texto: 'A escala final de dezembro/2026 já está vinculada no Planner (248 registros). Nada foi alterado.',
+      });
+      return;
+    }
+
+    const confirmado = window.confirm(
+      `Vincular a escala final de dezembro/2026 no Planner?\n\n` +
+        `Serão gravados 248 registros (31 dias × 8 funcionários: Dean, Lucas, João, Antônio, Robson, Eduardo, Rogério e Eloy), substituindo os ${escalasDezembro.length} registros de dezembro que estiverem no app. Os outros meses não mudam.\n\n` +
+        `Dias 01 a 15 ficam com os horários antigos e, a partir de 16/12, valem os horários novos da 5x2. Se precisar, dá para desfazer em "Restaurar escala anterior".`
+    );
+    if (!confirmado) return;
+
+    setVinculandoEscalaDezembro(true);
+    try {
+      const idsRealmenteNovos = idsNovos.filter(
+        (id) => !escalasDezembro.some((e) => e.id === id)
+      );
+      salvarSnapshotImportacao(
+        postoId,
+        MES_ESCALA_DEZEMBRO_2026,
+        escalasDezembro,
+        idsRealmenteNovos
+      );
+
+      await repoEscala.saveBatch(postoId, montagem.escalas);
+
+      const idsExtras = escalasDezembro
+        .map((e) => e.id)
+        .filter((id) => !idsNovosSet.has(id));
+      if (idsExtras.length > 0) {
+        await repoEscala.deleteBatch(postoId, idsExtras);
+      }
+
+      try {
+        await registrarAuditoria(
+          postoId,
+          userProfile?.uid || 'anon',
+          userProfile?.nome || 'Operador',
+          'PLANNER',
+          'Escala',
+          `escala-dezembro-2026-${Date.now()}`,
+          'CREATE',
+          { registrosDezembroAnteriores: escalasDezembro.length },
+          {
+            mesReferencia: MES_ESCALA_DEZEMBRO_2026,
+            totalRegistros: montagem.escalas.length,
+            funcionarios: montagem.vinculados.map((f) => f.nome),
+          }
+        );
+      } catch {
+        // Auditoria não bloqueia o vínculo já gravado.
+      }
+
+      setCurrentDate(new Date(2026, 11, 1));
+      setMensagemUndo({
+        tipo: 'sucesso',
+        texto:
+          'Escala final de dezembro/2026 vinculada no Planner: 248 registros gravados, substituindo dezembro. ' +
+          'Confira a grade abaixo; se precisar desfazer, use "Restaurar escala anterior".',
+      });
+      await onReload();
+    } catch (err: any) {
+      setMensagemUndo({
+        tipo: 'erro',
+        texto: `Erro ao vincular a escala de dezembro: ${err?.message || 'falha na gravação'}. Confira a grade antes de tentar de novo.`,
+      });
+    } finally {
+      setVinculandoEscalaDezembro(false);
+    }
+  };
 
   const handleLimparPlannerMes = async () => {
     const escalasMesAtual = escalas.filter((e) => e.data && e.data.startsWith(mesAnoStr));
@@ -1410,6 +1541,19 @@ export const PlannerView: React.FC<PlannerProps> = ({
             <Camera className="w-4 h-4" />
             <span>Importar por Foto</span>
           </button>
+
+          {mesAnoStr === MES_ESCALA_DEZEMBRO_2026 && (
+            <button
+              type="button"
+              disabled={vinculandoEscalaDezembro}
+              onClick={handleVincularEscalaDezembro2026}
+              title="Gravar no Planner a escala final de dezembro/2026 aprovada, substituindo só dezembro"
+              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition shadow-xs disabled:opacity-50 cursor-pointer active:scale-98"
+            >
+              <Link2 className="w-4 h-4" />
+              <span>{vinculandoEscalaDezembro ? 'Vinculando...' : 'Vincular escala dez/2026'}</span>
+            </button>
+          )}
 
           <button
             type="button"
