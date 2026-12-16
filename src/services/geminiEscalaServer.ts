@@ -131,7 +131,7 @@ SUA MISSÃO:
    - dia (número do dia do mês 1..31; ou null se não houver dia visível)
    - diaSemana (abreviatura visível na linha/coluna, ex: "TER", "SÁB", "DOM"; null se não houver)
    - data (YYYY-MM-DD somente se mês/ano estiverem visíveis no título da foto; NÃO assuma o mês selecionado — se o título mostrar outro mês/ano, use o do título)
-   - horarioInicio / horarioFim (HH:MM; turnos oficiais: T1 06:00-14:00, HORISTA/HOR. 09:00-18:00, T2 14:00-22:00, T3 22:00-06:00; null se folga, férias ou ilegível)
+   - horarioInicio / horarioFim (HH:MM; turnos oficiais atuais: T1 06:00-15:24, HORISTA/HOR. 09:00-18:24, T2 13:00-22:24, T3 22:00-07:24; se a legenda da foto mostrar horários antigos (T1 06-14, HOR. 09-18, T2 14-22, T3 22-06), transcreva os horários como estão na foto; null se folga, férias ou ilegível)
    - status ("TRABALHO", "FOLGA" ou "FERIAS" — férias é estado distinto de folga)
    - isFolga (true somente para Folga/FOL/DSR/S/F/OFF/Descanso; false para férias)
    - folgaComAsterisco (true se a célula for "FOLGA*"; preserve o asterisco em rawShiftText e não interprete o significado)

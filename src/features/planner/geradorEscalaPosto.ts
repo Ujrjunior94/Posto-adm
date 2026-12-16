@@ -32,8 +32,17 @@ export interface OpcoesGeracao5x2 {
   anoMes: string; // YYYY-MM
   funcionarios: Funcionario[];
   padraoFolgas?: PadraoFolgas5x2;
-  // '08:00-14:00' é o horista legado: aceito na entrada e convertido para 09:00-18:00 ao gerar.
-  horarioPadrao?: '06:00-14:00' | '14:00-22:00' | '08:00-17:00' | '09:00-18:00' | '08:00-14:00';
+  // '08:00-14:00' é o horista legado: aceito na entrada e convertido para 09:00-18:24 ao gerar.
+  // Faixas legadas (06:00-14:00, 14:00-22:00, 09:00-18:00, 08:00-14:00) são aceitas e convertidas para as oficiais atuais ao gerar.
+  horarioPadrao?:
+    | '06:00-15:24'
+    | '13:00-22:24'
+    | '08:00-17:00'
+    | '09:00-18:24'
+    | '06:00-14:00'
+    | '14:00-22:00'
+    | '09:00-18:00'
+    | '08:00-14:00';
 }
 
 export interface SlotModelo12x36 {
@@ -68,11 +77,11 @@ function obterNomeTurno12x36(faixa: FaixaHorario12x36): string {
 }
 
 function obterNomeTurno5x2(horario: string): string {
-  if (horario === '06:00-14:00') return 'Turno 1 - Manhã (06h - 14h)';
-  if (horario === '14:00-22:00') return 'Turno 2 - Tarde (14h - 22h)';
+  if (horario === '06:00-15:24' || horario === '06:00-14:00') return 'Turno 1 - Manhã (06h - 15h24)';
+  if (horario === '13:00-22:24' || horario === '14:00-22:00') return 'Turno 2 - Tarde (13h - 22h24)';
   if (horario === '08:00-17:00') return 'Turno ADM (08h - 17h)';
   if (horario === HORISTA_FAIXA_HORARIO || horario === HORISTA_LEGADO_FAIXA_HORARIO)
-    return 'Turno Horista (09h - 18h)';
+    return 'Turno Horista (09h - 18h24)';
   return `Escala 5x2 (${horario})`;
 }
 
@@ -337,11 +346,17 @@ export function gerarEscala5x2(opcoes: OpcoesGeracao5x2): ResumoGeracaoEscala {
     anoMes,
     funcionarios,
     padraoFolgas = 'SAB_DOM',
-    horarioPadrao: horarioPadraoBruto = '06:00-14:00',
+    horarioPadrao: horarioPadraoBruto = '06:00-15:24',
   } = opcoes;
-  // Horista legado 08:00-14:00 não é mais gerado: vira o oficial 09:00-18:00.
+  // Faixas legadas não são mais geradas: viram as oficiais atuais (5x2 42h).
   const horarioPadrao =
-    horarioPadraoBruto === HORISTA_LEGADO_FAIXA_HORARIO ? HORISTA_FAIXA_HORARIO : horarioPadraoBruto;
+    horarioPadraoBruto === HORISTA_LEGADO_FAIXA_HORARIO || horarioPadraoBruto === '09:00-18:00'
+      ? HORISTA_FAIXA_HORARIO
+      : horarioPadraoBruto === '06:00-14:00'
+        ? '06:00-15:24'
+        : horarioPadraoBruto === '14:00-22:00'
+          ? '13:00-22:24'
+          : horarioPadraoBruto;
 
   const [anoStr, mesStr] = anoMes.split('-');
   const ano = parseInt(anoStr, 10) || new Date().getFullYear();
@@ -374,22 +389,22 @@ export function gerarEscala5x2(opcoes: OpcoesGeracao5x2): ResumoGeracaoEscala {
     let hIni = inicioPadrao;
     let hFim = fimPadrao;
     const pref = String(func.turnoPreferencial || '').toLowerCase();
-    if (pref.includes('14') && pref.includes('22')) {
-      hIni = '14:00';
-      hFim = '22:00';
+    if ((pref.includes('13') || pref.includes('14')) && pref.includes('22')) {
+      hIni = '13:00';
+      hFim = '22:24';
     } else if (pref.includes('08') && pref.includes('17')) {
       hIni = '08:00';
       hFim = '17:00';
     } else if (
       pref.includes('horista') ||
       (pref.includes('09') && pref.includes('18')) ||
-      (pref.includes('08') && pref.includes('14')) // preferência legada 08-14h = horista, gera 09-18h
+      (pref.includes('08') && pref.includes('14')) // preferência legada 08-14h = horista, gera 09-18h24
     ) {
       hIni = HORISTA_HORARIO_INICIO;
       hFim = HORISTA_HORARIO_FIM;
-    } else if (pref.includes('06') && pref.includes('14')) {
+    } else if (pref.includes('06') && (pref.includes('15') || pref.includes('14'))) {
       hIni = '06:00';
-      hFim = '14:00';
+      hFim = '15:24';
     }
 
     const parFolga: [number, number] =

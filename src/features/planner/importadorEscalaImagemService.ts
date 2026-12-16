@@ -12,35 +12,35 @@ export interface TurnoCadastrado {
 
 export const TURNOS_PADRAO_POSTO: TurnoCadastrado[] = [
   {
-    id: 'Turno 1 - Manhã (06h - 14h)',
+    id: 'Turno 1 - Manhã (06h - 15h24)',
     sigla: 'T1',
     nomeCurto: 'Turno 1 (Manhã)',
     inicio: '06:00',
-    fim: '14:00',
+    fim: '15:24',
     corBadge: 'bg-amber-100 text-amber-900 border-amber-300',
   },
   {
-    id: 'Turno 2 - Tarde (14h - 22h)',
+    id: 'Turno 2 - Tarde (13h - 22h24)',
     sigla: 'T2',
     nomeCurto: 'Turno 2 (Tarde)',
-    inicio: '14:00',
-    fim: '22:00',
+    inicio: '13:00',
+    fim: '22:24',
     corBadge: 'bg-blue-100 text-blue-900 border-blue-300',
   },
   {
     id: 'Turno Horista',
     sigla: 'HOR',
-    nomeCurto: 'Turno Horista (09h - 18h)',
+    nomeCurto: 'Turno Horista (09h - 18h24)',
     inicio: '09:00',
-    fim: '18:00',
+    fim: '18:24',
     corBadge: 'bg-teal-100 text-teal-900 border-teal-300',
   },
   {
-    id: 'Turno 3 - Noite (22h - 06h)',
+    id: 'Turno 3 - Noite (22h - 07h24)',
     sigla: 'T3',
     nomeCurto: 'Turno 3 (Noite)',
     inicio: '22:00',
-    fim: '06:00',
+    fim: '07:24',
     corBadge: 'bg-violet-100 text-violet-900 border-violet-300',
   },
   {
@@ -525,9 +525,10 @@ export function resolveShift(
     norm.includes('turno 1') ||
     norm.includes('1 turno') ||
     norm.includes('1t') ||
+    norm.includes('06-15') ||
     norm.includes('06-14') ||
     norm.includes('06h') ||
-    (norm.includes('06') && norm.includes('14'))
+    (norm.includes('06') && (norm.includes('15') || norm.includes('14')))
   ) {
     const t1 = shifts.find((t) => t.sigla === 'T1') || shifts[0];
     return {
@@ -556,9 +557,10 @@ export function resolveShift(
     norm.includes('turno 2') ||
     norm.includes('2 turno') ||
     norm.includes('2t') ||
+    norm.includes('13-22') ||
     norm.includes('14-22') ||
-    (norm.includes('14h') && !norm.includes('06h')) ||
-    (norm.includes('14') && norm.includes('22'))
+    ((norm.includes('13h') || norm.includes('14h')) && !norm.includes('06h')) ||
+    ((norm.includes('13') || norm.includes('14')) && norm.includes('22'))
   ) {
     const t2 = shifts.find((t) => t.sigla === 'T2') || shifts[1];
     return {
@@ -583,14 +585,14 @@ export function resolveShift(
     norm === 'noturno' ||
     norm.includes('turno 3') ||
     norm.includes('3 turno') ||
-    (norm.includes('22') && (norm.includes('06') || norm.includes('6')))
+    (norm.includes('22') && (norm.includes('07') || norm.includes('06') || norm.includes('6')))
   ) {
     const t3 = shifts.find((t) => t.sigla === 'T3') || {
-      id: 'Turno 3 - Noite (22h - 06h)',
+      id: 'Turno 3 - Noite (22h - 07h24)',
       sigla: 'T3',
       nomeCurto: 'Turno 3 (Noite)',
       inicio: '22:00',
-      fim: '06:00',
+      fim: '07:24',
     };
     return {
       status: 'MATCH',
@@ -636,11 +638,11 @@ export function resolveShift(
     const th = shifts.find((t) => t.sigla === 'HOR') || {
       id: 'Turno Horista',
       sigla: 'HOR',
-      nomeCurto: 'Turno Horista (09h - 18h)',
+      nomeCurto: 'Turno Horista (09h - 18h24)',
       inicio: '09:00',
-      fim: '18:00',
+      fim: '18:24',
     };
-    // Horário explícito na célula manda: 08-14 lido não vira 09-18 silenciosamente
+    // Horário explícito na célula manda: 08-14 lido não vira 09-18h24 silenciosamente
     const leu0814 = norm.includes('08') && norm.includes('14');
     return {
       status: 'MATCH',
@@ -652,7 +654,7 @@ export function resolveShift(
       horarioFim: leu0814 ? '14:00' : th.fim,
       confidence: leu0814 ? 0.8 : 0.94,
       observation: leu0814
-        ? 'Horista lido como 08h-14h na foto (padrão atual é 09h-18h) — conferir na revisão.'
+        ? 'Horista lido como 08h-14h na foto (padrão atual é 09h-18h24) — conferir na revisão.'
         : `Horista associado ao ${th.nomeCurto}.`,
     };
   }
@@ -1391,7 +1393,7 @@ export function executarSuiteDeTestesValidador(): ResultadoTeste[] {
       setor: 'Pista',
       status: 'ATIVO',
       dataAdmissao: '2024-01-01',
-      turnoPreferencial: 'Turno 1 - Manhã (06h - 14h)',
+      turnoPreferencial: 'Turno 1 - Manhã (06h - 15h24)',
       criadoEm: '2024-01-01',
       atualizadoEm: '2024-01-01',
     },
@@ -1407,7 +1409,7 @@ export function executarSuiteDeTestesValidador(): ResultadoTeste[] {
       setor: 'Conveniência',
       status: 'ATIVO',
       dataAdmissao: '2024-02-01',
-      turnoPreferencial: 'Turno 2 - Tarde (14h - 22h)',
+      turnoPreferencial: 'Turno 2 - Tarde (13h - 22h24)',
       criadoEm: '2024-02-01',
       atualizadoEm: '2024-02-01',
     },
@@ -1524,7 +1526,7 @@ export function executarSuiteDeTestesValidador(): ResultadoTeste[] {
 
   // Teste 11: Confirmação e Validação de bloqueio de nulos
   const recValido = validateRecord(
-    { employeeId: 'func-1', day: 5, shiftId: 'Turno 1 - Manhã (06h - 14h)' },
+    { employeeId: 'func-1', day: 5, shiftId: 'Turno 1 - Manhã (06h - 15h24)' },
     funcionariosMock,
     TURNOS_PADRAO_POSTO,
     31

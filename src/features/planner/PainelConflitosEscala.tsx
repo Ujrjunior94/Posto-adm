@@ -55,7 +55,7 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
   const [tempMinT2, setTempMinT2] = useState(configRegras.minimoColaboradoresPorTurno.T2 ?? 1);
   const [tempMinT3, setTempMinT3] = useState(configRegras.minimoColaboradoresPorTurno.T3 ?? 1);
   const [tempHorasInter, setTempHorasInter] = useState(configRegras.horasMinimasInterjornada ?? 11);
-  const [tempMaxDias, setTempMaxDias] = useState(configRegras.maximoDiasConsecutivos ?? 6);
+  const [tempMaxDias, setTempMaxDias] = useState(configRegras.maximoDiasConsecutivos ?? 5);
   const [tempAlertarTurno, setTempAlertarTurno] = useState(configRegras.alertarTurnoDescoberto ?? true);
 
   const {
@@ -171,7 +171,7 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
                   <span>
                     {resultadoAuditoria.modo12x36Detectado
                       ? 'Escala 12x36 validada: cobertura >= 2 colaboradores por ala (Gasolina e Diesel) em todas as 24h, sem duplicidades ou sobreposições.'
-                      : 'Descansos interjornadas de 11h (CLT Art. 66), limite semanal de 6x1 (CLT Art. 67) e cobertura mínima de turnos atendidos.'}
+                      : 'Descansos interjornadas de 11h (CLT Art. 66), limite de 5 dias seguidos da escala 5x2 (termo aditivo CCT) e cobertura mínima de turnos atendidos.'}
                   </span>
                 ) : (
                   <span>
@@ -247,12 +247,12 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
                 setTempMinT2(configRegras.minimoColaboradoresPorTurno.T2 ?? 1);
                 setTempMinT3(configRegras.minimoColaboradoresPorTurno.T3 ?? 1);
                 setTempHorasInter(configRegras.horasMinimasInterjornada ?? 11);
-                setTempMaxDias(configRegras.maximoDiasConsecutivos ?? 6);
+                setTempMaxDias(configRegras.maximoDiasConsecutivos ?? 5);
                 setTempAlertarTurno(configRegras.alertarTurnoDescoberto ?? true);
                 setModalRegrasAberto(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold transition cursor-pointer"
-              title="Personalizar regras de cobertura mínima por turno, descanso interjornada e limite de dias 6x1"
+              title="Personalizar regras de cobertura mínima por turno, descanso interjornada e limite de dias seguidos 5x2"
             >
               <Sliders className="w-3.5 h-3.5 text-slate-500" />
               Regras da Escala
@@ -556,10 +556,10 @@ export const PainelConflitosEscala: React.FC<PainelConflitosEscalaProps> = ({
                     min="1"
                     max="14"
                     value={tempMaxDias}
-                    onChange={(e) => setTempMaxDias(parseInt(e.target.value, 10) || 6)}
+                    onChange={(e) => setTempMaxDias(parseInt(e.target.value, 10) || 5)}
                     className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
                   />
-                  <span className="text-[10px] text-slate-500">Padrão 6x1: 6 dias</span>
+                  <span className="text-[10px] text-slate-500">Padrão 5x2: 5 dias</span>
                 </div>
               </div>
 

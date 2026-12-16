@@ -43,17 +43,17 @@ const repoRateio = new PostoSubcollectionRepository<RateioTurno>('rateios');
 
 const TURNOS_OFICIAIS = [
   {
-    id: 'Turno 1 - Manhã (06h - 14h)',
+    id: 'Turno 1 - Manhã (06h - 15h24)',
     nome: 'Turno 1',
-    horario: '06:00 às 14:00',
+    horario: '06:00 às 15:24',
     descricao: 'Manhã',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
     iconColor: 'text-amber-600',
   },
   {
-    id: 'Turno 2 - Tarde (14h - 22h)',
+    id: 'Turno 2 - Tarde (13h - 22h24)',
     nome: 'Turno 2',
-    horario: '14:00 às 22:00',
+    horario: '13:00 às 22:24',
     descricao: 'Tarde',
     badgeClass: 'bg-blue-100 text-blue-900 border-blue-300',
     iconColor: 'text-blue-600',
@@ -67,9 +67,9 @@ const TURNOS_OFICIAIS = [
     iconColor: 'text-violet-600',
   },
   {
-    id: 'Turno 3 - Parte 2 (00h - 06h)',
+    id: 'Turno 3 - Parte 2 (00h - 07h24)',
     nome: 'Turno 3 (Parte 2)',
-    horario: '00:00 às 06:00',
+    horario: '00:00 às 07:24',
     descricao: 'Madrugada — Parte 2',
     badgeClass: 'bg-slate-200 text-slate-900 border-slate-400',
     iconColor: 'text-slate-700',
@@ -77,7 +77,7 @@ const TURNOS_OFICIAIS = [
   {
     id: 'Turno Horista',
     nome: 'Turno Horista',
-    horario: 'Flexível / Por Hora',
+    horario: '09:00 às 18:24',
     descricao: 'Horista',
     badgeClass: 'bg-teal-100 text-teal-900 border-teal-300',
     iconColor: 'text-teal-600',
@@ -113,7 +113,7 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
   // Filtros de visualização
   const hoje = new Date().toISOString().split('T')[0];
   const [dataSelecionada, setDataSelecionada] = useState(hoje);
-  const [turnoSelecionado, setTurnoSelecionado] = useState<string>('Turno 1 - Manhã (06h - 14h)');
+  const [turnoSelecionado, setTurnoSelecionado] = useState<string>('Turno 1 - Manhã (06h - 15h24)');
   const [visualizacao, setVisualizacao] = useState<'NOVO_RATEIO' | 'HISTORICO' | 'RECIBO_IMPRESSAO'>('NOVO_RATEIO');
   const [rateioParaImprimir, setRateioParaImprimir] = useState<RateioTurno | null>(null);
   const [editandoRateioId, setEditandoRateioId] = useState<string | null>(null);
@@ -177,8 +177,8 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
       const val = (t || '').toLowerCase();
       if (isHorista) return val.includes('horista') || val === 'hor';
       if (isTurno1) return val.includes('manhã') || val.includes('manha') || val.includes('06h') || val.includes('turno 1') || val.includes('1t') || val === 't1';
-      if (isTurno2) return val.includes('tarde') || (val.includes('14h') && !val.includes('06h')) || val.includes('turno 2') || val.includes('2t') || val === 't2';
-      if (isTurno3) return val.includes('noite') || val.includes('22h') || val.includes('00h') || val.includes('turno 3') || val.includes('3t') || val === 't3';
+      if (isTurno2) return val.includes('tarde') || ((val.includes('13h') || val.includes('14h')) && !val.includes('06h')) || val.includes('turno 2') || val.includes('2t') || val === 't2';
+      if (isTurno3) return val.includes('noite') || (val.includes('22h') && !val.includes('13h') && !val.includes('14h')) || val.includes('00h') || val.includes('turno 3') || val.includes('3t') || val === 't3';
       return val === turnoSelecionado.toLowerCase();
     };
 

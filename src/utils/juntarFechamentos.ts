@@ -422,7 +422,7 @@ export function filtrarFechamentosAtivos(
 
 export function rotuloOrigemJuncao(f: FechamentoCaixa): string {
   const data = String(f.data || '').split('-').reverse().join('/');
-  // Turno curto: "Turno 1 - Manhã (06h - 14h)" -> "Turno 1"
+  // Turno curto: "Turno 1 - Manhã (06h - 15h24)" -> "Turno 1"
   const turnoCurto = String(f.turno || '').split('-')[0].trim() || f.turno;
   return `${data} ${turnoCurto}`;
 }

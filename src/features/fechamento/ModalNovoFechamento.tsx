@@ -111,7 +111,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
 
   // Dados Gerais
   const [dataFechamento, setDataFechamento] = useState(new Date().toISOString().slice(0, 10));
-  const [turno, setTurno] = useState('Turno 1 - Manhã (06h - 14h)');
+  const [turno, setTurno] = useState('Turno 1 - Manhã (06h - 15h24)');
   const [caixaId, setCaixaId] = useState('CX-01 (Pista Principal)');
   const [funcionarioId, setFuncionarioId] = useState(funcionarios[0]?.id || '');
   const [observacao, setObservacao] = useState('');
@@ -328,7 +328,7 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
 
     // Novo fechamento: zera campos de sessão anterior e verifica sequência automática
     const dataInicial = new Date().toISOString().slice(0, 10);
-    const turnoInicial = 'Turno 1 - Manhã (06h - 14h)';
+    const turnoInicial = 'Turno 1 - Manhã (06h - 15h24)';
     const caixaInicial = 'CX-01 (Pista Principal)';
     const seqInicial = encontrarFechamentoAnteriorSequencia({
       fechamentos,
@@ -1054,17 +1054,17 @@ export const ModalNovoFechamento: React.FC<ModalNovoFechamentoProps> = ({
                 onChange={(e) => setTurno(e.target.value)}
                 className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="Turno 1 - Manhã (06h - 14h)">Turno 1 — Manhã (06h - 14h)</option>
-                <option value="Turno 2 - Tarde (14h - 22h)">Turno 2 — Tarde (14h - 22h)</option>
+                <option value="Turno 1 - Manhã (06h - 15h24)">Turno 1 — Manhã (06h - 15h24)</option>
+                <option value="Turno 2 - Tarde (13h - 22h24)">Turno 2 — Tarde (13h - 22h24)</option>
                 <option value="Turno 3 - Parte 1 (22h - 00h)">Turno 3 — Parte 1 (22h - 00h)</option>
-                <option value="Turno 3 - Parte 2 (00h - 06h)">Turno 3 — Parte 2 (00h - 06h)</option>
-                <option value="Turno Horista">Turno Horista (09h - 18h)</option>
+                <option value="Turno 3 - Parte 2 (00h - 07h24)">Turno 3 — Parte 2 (00h - 06h)</option>
+                <option value="Turno Horista">Turno Horista (09h - 18h24)</option>
                 <option value="Turno ADM (08h - 17h)">Turno ADM — Administrativo (08h - 17h)</option>
                 {![
-                  'Turno 1 - Manhã (06h - 14h)',
-                  'Turno 2 - Tarde (14h - 22h)',
+                  'Turno 1 - Manhã (06h - 15h24)',
+                  'Turno 2 - Tarde (13h - 22h24)',
                   'Turno 3 - Parte 1 (22h - 00h)',
-                  'Turno 3 - Parte 2 (00h - 06h)',
+                  'Turno 3 - Parte 2 (00h - 07h24)',
                   'Turno Horista',
                   'Turno ADM (08h - 17h)',
                 ].includes(turno) && <option value={turno}>{turno}</option>}

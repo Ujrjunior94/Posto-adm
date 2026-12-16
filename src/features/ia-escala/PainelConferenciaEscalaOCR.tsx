@@ -119,7 +119,7 @@ export const PainelConferenciaEscalaOCR: React.FC<PainelConferenciaEscalaOCRProp
       entrada: String(item.horarioInicio || '00:00').trim(),
       saida: String(item.horarioFim || '00:00').trim(),
       intervalo: String(item.intervalo || '1h').trim(),
-      turno: String(item.turno || 'Turno 1 - Manhã (06h - 14h)').trim(),
+      turno: String(item.turno || 'Turno 1 - Manhã (06h - 15h24)').trim(),
       setor: String(item.setor || 'Pista').trim(),
       funcao: String(item.funcao || 'Frentista').trim(),
       status: item.status,
@@ -915,7 +915,7 @@ export const PainelConferenciaEscalaOCR: React.FC<PainelConferenciaEscalaOCRProp
                 </ul>
               ) : (
                 <p className="text-[11px] text-slate-500">
-                  T1 = Manhã (06:00-14:00) • T2 = Tarde (14:00-22:00) • HOR = Horista (09:00-18:00) • F/S/FOLGA = Descanso Semanal
+                  T1 = Manhã (06:00-15:24) • T2 = Tarde (13:00-22:24) • HOR = Horista (09:00-18:24) • F/S/FOLGA = Descanso Semanal
                 </p>
               )}
             </div>

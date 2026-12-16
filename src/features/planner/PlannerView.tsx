@@ -76,19 +76,19 @@ const repoFunc = new PostoSubcollectionRepository<Funcionario>('funcionarios');
 
 export const TURNOS_OFICIAIS = [
   {
-    id: 'Turno 1 - Manhã (06h - 14h)',
+    id: 'Turno 1 - Manhã (06h - 15h24)',
     sigla: 'T1',
     nomeCurto: 'Turno 1 (Manhã)',
     inicio: '06:00',
-    fim: '14:00',
+    fim: '15:24',
     corBadge: 'bg-amber-100 text-amber-900 border-amber-300',
   },
   {
-    id: 'Turno 2 - Tarde (14h - 22h)',
+    id: 'Turno 2 - Tarde (13h - 22h24)',
     sigla: 'T2',
     nomeCurto: 'Turno 2 (Tarde)',
-    inicio: '14:00',
-    fim: '22:00',
+    inicio: '13:00',
+    fim: '22:24',
     corBadge: 'bg-blue-100 text-blue-900 border-blue-300',
   },
   {
@@ -98,6 +98,14 @@ export const TURNOS_OFICIAIS = [
     inicio: HORISTA_HORARIO_INICIO,
     fim: HORISTA_HORARIO_FIM,
     corBadge: 'bg-teal-100 text-teal-900 border-teal-300',
+  },
+  {
+    id: 'Turno 3 - Noite (22h - 07h24)',
+    sigla: 'T3',
+    nomeCurto: 'Turno 3 (Noite)',
+    inicio: '22:00',
+    fim: '07:24',
+    corBadge: 'bg-violet-100 text-violet-900 border-violet-300',
   },
   {
     id: 'Turno ADM (08h - 17h)',
@@ -195,9 +203,9 @@ export const PlannerView: React.FC<PlannerProps> = ({
     escalaExistente?: Escala;
   } | null>(null);
   const [modalStatus, setModalStatus] = useState<EscalaStatus>('TRABALHO');
-  const [modalTurno, setModalTurno] = useState<string>('Turno 1 - Manhã (06h - 14h)');
+  const [modalTurno, setModalTurno] = useState<string>('Turno 1 - Manhã (06h - 15h24)');
   const [modalInicio, setModalInicio] = useState<string>('06:00');
-  const [modalFim, setModalFim] = useState<string>('14:00');
+  const [modalFim, setModalFim] = useState<string>('15:24');
   const [modalIntervalo, setModalIntervalo] = useState<string>('1h (Intrajornada)');
   const [modalSetor, setModalSetor] = useState<string>('Pista');
   const [modalFuncao, setModalFuncao] = useState<string>('Frentista');
@@ -207,7 +215,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
   const [funcEditando, setFuncEditando] = useState<Funcionario | null>(null);
   const [editNome, setEditNome] = useState('');
   const [editCargo, setEditCargo] = useState('Frentista');
-  const [editTurnoPref, setEditTurnoPref] = useState('Turno 1 - Manhã (06h - 14h)');
+  const [editTurnoPref, setEditTurnoPref] = useState('Turno 1 - Manhã (06h - 15h24)');
   const [editStatusFunc, setEditStatusFunc] = useState<FuncionarioStatus>('ATIVO');
 
   // Modal Importar Escala por Imagem Oficial com Validação Estrita (Posto ADM)
@@ -221,8 +229,8 @@ export const PlannerView: React.FC<PlannerProps> = ({
   const [inverterReforco10_22, setInverterReforco10_22] = useState(false);
   const [padraoFolgas5x2, setPadraoFolgas5x2] = useState<PadraoFolgas5x2>('SAB_DOM');
   const [horarioPadrao5x2, setHorarioPadrao5x2] = useState<
-    '06:00-14:00' | '14:00-22:00' | '08:00-17:00' | '09:00-18:00'
-  >('06:00-14:00');
+    '06:00-15:24' | '13:00-22:24' | '08:00-17:00' | '09:00-18:24'
+  >('06:00-15:24');
 
   // Modal Envio Individual (WhatsApp / E-mail)
   const [funcEnvioEscala, setFuncEnvioEscala] = useState<Funcionario | null>(null);
@@ -354,14 +362,14 @@ export const PlannerView: React.FC<PlannerProps> = ({
     if (t.includes('folga') || t === 'fol' || t === 's' || t === 'dsr') return 'FOL';
     if (t.includes('férias') || t.includes('ferias') || t === 'fer' || t === 'fe') return 'FER';
     if (t.includes('adm') || t.includes('admin') || t === 'adm' || (h.startsWith('08:') && (t.includes('17h') || t.includes('18h')))) return 'ADM';
-    // Horista atual 09-18h e legado já salvo 08-14h reconhecidos como HOR.
+    // Horista atual 09-18h24, anterior 09-18h e legado já salvo 08-14h reconhecidos como HOR.
     if (t.includes('horista') || t === 'hor' || t === 'h' || isHorarioHoristaReconhecido(h, (horarioFim || '').trim()))
       return 'HOR';
     if (t.includes('plantão') || t.includes('plantao') || t.includes('12x36') || t === 'plt') return 'PLT';
     if (t.includes('noite') || t.includes('turno 3') || t === 't3' || t.startsWith('3t') || h.startsWith('22:') || h.startsWith('23:')) {
       return 'T3';
     }
-    // Prioriza Turno 1 Manhã (06h - 14h / 1T / T1) para não colidir com '14h' do final de turno
+    // Prioriza Turno 1 Manhã (06h - 15h24; legado 06h - 14h / 1T / T1)
     if (
       t.includes('turno 1') ||
       t.includes('manhã') ||
@@ -370,6 +378,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
       t === 't1' ||
       t === '1t' ||
       t.startsWith('1t') ||
+      t.includes('06-15') ||
       t.includes('06-14') ||
       t.includes('06h') ||
       h.startsWith('05:') ||
@@ -378,7 +387,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
     ) {
       return 'T1';
     }
-    // Turno 2 Tarde (14h - 22h / 2T / T2)
+    // Turno 2 Tarde (13h - 22h24; legado 14h - 22h / 2T / T2)
     if (
       t.includes('turno 2') ||
       t.includes('tarde') ||
@@ -386,8 +395,9 @@ export const PlannerView: React.FC<PlannerProps> = ({
       t === 't2' ||
       t === '2t' ||
       t.startsWith('2t') ||
+      t.includes('13-22') ||
       t.includes('14-22') ||
-      (t.includes('14h') && !t.includes('06h')) ||
+      ((t.includes('13h') || t.includes('14h')) && !t.includes('06h')) ||
       h.startsWith('12:') ||
       h.startsWith('13:') ||
       h.startsWith('14:') ||
@@ -406,9 +416,9 @@ export const PlannerView: React.FC<PlannerProps> = ({
     if (turno.includes('Plantão') || turno.includes('12x36')) return { inicio: '06:00', fim: '18:00' };
     if (turno.includes('Horista'))
       return { inicio: HORISTA_HORARIO_INICIO, fim: HORISTA_HORARIO_FIM };
-    if (turno.includes('Noite') || turno.includes('Turno 3')) return { inicio: '22:00', fim: '06:00' };
-    if (turno.includes('Turno 2') || turno.includes('Tarde')) return { inicio: '14:00', fim: '22:00' };
-    return { inicio: '06:00', fim: '14:00' };
+    if (turno.includes('Noite') || turno.includes('Turno 3')) return { inicio: '22:00', fim: '07:24' };
+    if (turno.includes('Turno 2') || turno.includes('Tarde')) return { inicio: '13:00', fim: '22:24' };
+    return { inicio: '06:00', fim: '15:24' };
   };
 
   // Mapa de escalas do mês indexado tanto por ID quanto por nome normalizado (garante que nenhum turno anexado fique invisível)
@@ -612,16 +622,16 @@ export const PlannerView: React.FC<PlannerProps> = ({
         setModalTurno(
           current.turno && current.turno !== 'Folga'
             ? current.turno
-            : func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)'
+            : func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)'
         );
         setModalInicio(current.horarioInicio || '06:00');
-        setModalFim(current.horarioFim || '14:00');
+        setModalFim(current.horarioFim || '15:24');
         setModalIntervalo(current.intervalo || '1h (Intrajornada)');
         setModalSetor(current.setor || func.setor || 'Pista');
         setModalFuncao(current.funcao || func.funcao || func.cargo || 'Frentista');
         setModalObs(current.observacao || '');
       } else {
-        const turnoPadrao = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+        const turnoPadrao = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
         const h = obterHorarioPorTurno(turnoPadrao);
         setModalStatus('TRABALHO');
         setModalTurno(turnoPadrao);
@@ -637,14 +647,14 @@ export const PlannerView: React.FC<PlannerProps> = ({
 
     // Modo Pincel Rápido
     let nextStatus: EscalaStatus = 'TRABALHO';
-    let nextTurno = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+    let nextTurno = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
 
     if (pincelStatus === 'T1_MANHA') {
       nextStatus = 'TRABALHO';
-      nextTurno = 'Turno 1 - Manhã (06h - 14h)';
+      nextTurno = 'Turno 1 - Manhã (06h - 15h24)';
     } else if (pincelStatus === 'T2_TARDE') {
       nextStatus = 'TRABALHO';
-      nextTurno = 'Turno 2 - Tarde (14h - 22h)';
+      nextTurno = 'Turno 2 - Tarde (13h - 22h24)';
     } else if (pincelStatus === 'HORISTA') {
       nextStatus = 'TRABALHO';
       nextTurno = 'Turno Horista';
@@ -659,10 +669,10 @@ export const PlannerView: React.FC<PlannerProps> = ({
       nextTurno = 'Férias';
     } else if (pincelStatus === 'T3_NOITE') {
       nextStatus = 'TRABALHO';
-      nextTurno = 'Turno 3 - Noite (22h - 06h)';
+      nextTurno = 'Turno 3 - Noite (22h - 07h24)';
     } else {
       nextStatus = pincelStatus;
-      nextTurno = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+      nextTurno = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
     }
 
     const horarios = nextStatus === 'FOLGA' ? { inicio: '00:00', fim: '00:00' } : obterHorarioPorTurno(nextTurno);
@@ -781,7 +791,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
     setFuncEditando(func);
     setEditNome(func.nome);
     setEditCargo(func.cargo || 'Frentista');
-    setEditTurnoPref(func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)');
+    setEditTurnoPref(func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)');
     setEditStatusFunc(func.status || 'ATIVO');
   };
 
@@ -811,7 +821,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
   const handlePreencherRevezamento6x1 = async (func: Funcionario, folgaInicialDia: number = 7) => {
     setSalvandoAuto(true);
     try {
-      const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+      const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
       const horarios = obterHorarioPorTurno(turnoBase);
       const lote: Escala[] = [];
       const agora = new Date().toISOString();
@@ -878,7 +888,7 @@ export const PlannerView: React.FC<PlannerProps> = ({
         for (let i = 0; i < funcionariosAtivos.length; i++) {
           const func = funcionariosAtivos[i];
           const diaFolgaBase = (i % 7) + 1;
-          const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+          const turnoBase = func.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
           const horarios = obterHorarioPorTurno(turnoBase);
 
           for (let day = 1; day <= daysInMonth; day++) {
@@ -1176,28 +1186,28 @@ export const PlannerView: React.FC<PlannerProps> = ({
         if (linha.idTemp !== idTemp) return linha;
         const atual = linha.dias[dia] || {
           status: 'TRABALHO' as EscalaStatus,
-          turno: 'Turno 1 - Manhã (06h - 14h)',
+          turno: 'Turno 1 - Manhã (06h - 15h24)',
           sigla: 'T1',
           horarioInicio: '06:00',
-          horarioFim: '14:00',
+          horarioFim: '15:24',
         };
 
         let prox: LinhaEscaneada['dias'][number];
         if (atual.sigla === 'T1') {
           prox = {
             status: 'TRABALHO',
-            turno: 'Turno 2 - Tarde (14h - 22h)',
+            turno: 'Turno 2 - Tarde (13h - 22h24)',
             sigla: 'T2',
-            horarioInicio: '14:00',
-            horarioFim: '22:00',
+            horarioInicio: '13:00',
+            horarioFim: '22:24',
           };
         } else if (atual.sigla === 'T2') {
           prox = {
             status: 'TRABALHO',
-            turno: 'Turno 3 - Noite (22h - 06h)',
+            turno: 'Turno 3 - Noite (22h - 07h24)',
             sigla: 'T3',
             horarioInicio: '22:00',
-            horarioFim: '06:00',
+            horarioFim: '07:24',
           };
         } else if (atual.sigla === 'T3') {
           prox = {
@@ -1218,10 +1228,10 @@ export const PlannerView: React.FC<PlannerProps> = ({
         } else {
           prox = {
             status: 'TRABALHO',
-            turno: 'Turno 1 - Manhã (06h - 14h)',
+            turno: 'Turno 1 - Manhã (06h - 15h24)',
             sigla: 'T1',
             horarioInicio: '06:00',
-            horarioFim: '14:00',
+            horarioFim: '15:24',
           };
         }
 
@@ -1579,8 +1589,8 @@ export const PlannerView: React.FC<PlannerProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'T1_MANHA', label: 'T1 — Manhã (06h-14h)', color: 'bg-amber-500 text-white' },
-                  { id: 'T2_TARDE', label: 'T2 — Tarde (14h-22h)', color: 'bg-blue-600 text-white' },
+                  { id: 'T1_MANHA', label: 'T1 — Manhã (06h-15h24)', color: 'bg-amber-500 text-white' },
+                  { id: 'T2_TARDE', label: 'T2 — Tarde (13h-22h24)', color: 'bg-blue-600 text-white' },
                   { id: 'HORISTA', label: 'HOR — Horista', color: 'bg-teal-600 text-white' },
                   { id: 'ADM', label: 'ADM — Administrativo', color: 'bg-indigo-600 text-white' },
                   { id: 'FOLGA', label: 'FOL — Folga (DSR)', color: 'bg-emerald-600 text-white' },
@@ -1976,13 +1986,13 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
               <span className="w-5 h-5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-mono font-bold flex items-center justify-center text-[10px]">
                 T1
               </span>
-              T1 — Manhã (06h-14h)
+              T1 — Manhã (06h-15h24)
             </span>
             <span className="flex items-center gap-1.5 font-semibold text-slate-700">
               <span className="w-5 h-5 rounded bg-blue-100 text-blue-900 border border-blue-300 font-mono font-bold flex items-center justify-center text-[10px]">
                 T2
               </span>
-              T2 — Tarde (14h-22h)
+              T2 — Tarde (13h-22h24)
             </span>
             <span className="flex items-center gap-1.5 font-semibold text-slate-700">
               <span className="w-5 h-5 rounded bg-teal-100 text-teal-900 border border-teal-300 font-mono font-bold flex items-center justify-center text-[10px]">
@@ -2440,10 +2450,10 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                         const ehFolga = d % 7 === 0;
                         diasObj[d] = {
                           status: ehFolga ? 'FOLGA' : 'TRABALHO',
-                          turno: ehFolga ? 'Folga' : 'Turno 1 - Manhã (06h - 14h)',
+                          turno: ehFolga ? 'Folga' : 'Turno 1 - Manhã (06h - 15h24)',
                           sigla: ehFolga ? 'S' : 'T1',
                           horarioInicio: ehFolga ? '00:00' : '06:00',
-                          horarioFim: ehFolga ? '00:00' : '14:00',
+                          horarioFim: ehFolga ? '00:00' : '15:24',
                         };
                       }
                       setLinhasEscaneadas((prev) => [
@@ -2453,10 +2463,10 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                           nomeNaImagem: `Novo Funcionário ${prev.length + 1}`,
                           cargoSugerido: 'Frentista',
                           setorSugerido: 'Pista',
-                          turnoPrincipal: 'Turno 1 - Manhã (06h - 14h)',
+                          turnoPrincipal: 'Turno 1 - Manhã (06h - 15h24)',
                           siglaTurnoPrincipal: 'T1',
                           horarioInicioPadrao: '06:00',
-                          horarioFimPadrao: '14:00',
+                          horarioFimPadrao: '15:24',
                           funcionarioIdVinculado: '',
                           dias: diasObj,
                         },
@@ -2537,10 +2547,10 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                                 onChange={(e) => handleAlterarTurnoLinhaEscaneada(linha.idTemp, e.target.value)}
                                 className="w-full px-2 py-1 border border-purple-300 rounded text-xs font-bold bg-purple-50 text-purple-950"
                               >
-                                <option value="T1">1T / T1 — Manhã (06h-14h)</option>
-                                <option value="T2">2T / T2 — Tarde (14h-22h)</option>
-                                <option value="T3">T3 — Noite (22h-06h)</option>
-                                <option value="HOR">HOR — Horista (09h-18h)</option>
+                                <option value="T1">1T / T1 — Manhã (06h-15h24)</option>
+                                <option value="T2">2T / T2 — Tarde (13h-22h24)</option>
+                                <option value="T3">T3 — Noite (22h-07h24)</option>
+                                <option value="HOR">HOR — Horista (09h-18h24)</option>
                                 <option value="PLT">PLT — Plantão 12x36</option>
                               </select>
                               <div className="text-[10px] font-mono text-slate-500 mt-1">
@@ -2571,10 +2581,10 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                             {daysArray.map((d) => {
                               const cell = linha.dias[d] || {
                                 status: 'TRABALHO',
-                                turno: 'Turno 1 - Manhã (06h - 14h)',
+                                turno: 'Turno 1 - Manhã (06h - 15h24)',
                                 sigla: 'T1',
                                 horarioInicio: '06:00',
-                                horarioFim: '14:00',
+                                horarioFim: '15:24',
                               };
                               const isFolga = cell.status === 'FOLGA' || cell.sigla === 'S';
                               const badgeColor = isFolga
@@ -2783,10 +2793,10 @@ ${temDescoberto ? `\n🚨 CRÍTICO: Turno(s) ${descobertos.join(', ')} sem nenhu
                       onChange={(e) => setHorarioPadrao5x2(e.target.value as any)}
                       className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold"
                     >
-                      <option value="06:00-14:00">06:00 às 14:00 (Manhã)</option>
-                      <option value="14:00-22:00">14:00 às 22:00 (Tarde)</option>
+                      <option value="06:00-15:24">06:00 às 15:24 (Manhã)</option>
+                      <option value="13:00-22:24">13:00 às 22:24 (Tarde)</option>
                       <option value="08:00-17:00">08:00 às 17:00 (Administrativo)</option>
-                      <option value="09:00-18:00">09:00 às 18:00 (Horista)</option>
+                      <option value="09:00-18:24">09:00 às 18:24 (Horista)</option>
                     </select>
                   </div>
                 </div>

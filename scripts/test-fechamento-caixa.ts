@@ -292,9 +292,9 @@ runTest('Ordena encerrantes salvos e verifica correções estruturais nos compon
   // Sem alert/window.confirm
   assert.equal(viewContent.includes('window.confirm'), false);
   assert.equal(modalNovoContent.includes('alert('), false);
-  // Turno 3 dividido em Parte 1 (22h - 00h) e Parte 2 (00h - 06h), sem Turno 4
+  // Turno 3 dividido em Parte 1 (22h - 00h) e Parte 2 (00h - 07h24), sem Turno 4
   assert.equal(modalNovoContent.includes('Turno 3 - Parte 1 (22h - 00h)'), true);
-  assert.equal(modalNovoContent.includes('Turno 3 - Parte 2 (00h - 06h)'), true);
+  assert.equal(modalNovoContent.includes('Turno 3 - Parte 2 (00h - 07h24)'), true);
   assert.equal(modalNovoContent.includes('Turno 4'), false);
   assert.equal(viewContent.includes('Turno 3 - Parte 1'), true);
   assert.equal(viewContent.includes('Turno 3 - Parte 2'), true);
@@ -304,7 +304,7 @@ runTest('Ordena encerrantes salvos e verifica correções estruturais nos compon
     'utf-8'
   );
   assert.equal(sobrasContent.includes('Turno 3 - Parte 1 (22h - 00h)'), true);
-  assert.equal(sobrasContent.includes('Turno 3 - Parte 2 (00h - 06h)'), true);
+  assert.equal(sobrasContent.includes('Turno 3 - Parte 2 (00h - 07h24)'), true);
   assert.equal(sobrasContent.includes('Turno 4'), false);
   // Ordenação crescente no PDF
   assert.equal(pdfContent.includes('ordenarEncerrantesBicosCrescente(fechamento.encerrantesBicos)'), true);

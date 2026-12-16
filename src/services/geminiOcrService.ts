@@ -541,17 +541,18 @@ export function classificarTurnoEHorario(
     combinadoLower.includes('3 turno') ||
     combinadoLower.includes('noite') ||
     combinadoLower.includes('noturno') ||
+    combinadoLower.includes('22 07') ||
     combinadoLower.includes('22 06') ||
     hIni.startsWith('22:') ||
     hIni.startsWith('23:')
   ) {
     if (!hIni) hIni = '22:00';
-    if (!hFim) hFim = '06:00';
+    if (!hFim) hFim = '07:24';
     return {
       status: 'TRABALHO',
       turno:
-        hIni === '22:00' && hFim === '06:00'
-          ? 'Turno 3 - Noite (22h - 06h)'
+        hIni === '22:00' && (hFim === '07:24' || hFim === '06:00')
+          ? 'Turno 3 - Noite (22h - 07h24)'
           : `Turno 3 - Noite (${hIni} - ${hFim})`,
       sigla: 'T3',
       horarioInicio: hIni,
@@ -559,7 +560,7 @@ export function classificarTurnoEHorario(
     };
   }
 
-  // Turno 2 - Tarde (14h - 22h)
+  // Turno 2 - Tarde (13h - 22h24)
   if (
     codigoUpper === 'T2' ||
     codigoUpper === '2' ||
@@ -572,6 +573,7 @@ export function classificarTurnoEHorario(
     combinadoLower.includes('2 turno') ||
     combinadoLower.includes('tarde') ||
     combinadoLower.includes('vespertino') ||
+    combinadoLower.includes('13 22') ||
     combinadoLower.includes('14 22') ||
     hIni.startsWith('12:') ||
     hIni.startsWith('13:') ||
@@ -579,13 +581,13 @@ export function classificarTurnoEHorario(
     hIni.startsWith('15:') ||
     hIni.startsWith('16:')
   ) {
-    if (!hIni) hIni = '14:00';
-    if (!hFim) hFim = '22:00';
+    if (!hIni) hIni = '13:00';
+    if (!hFim) hFim = '22:24';
     return {
       status: 'TRABALHO',
       turno:
-        hIni === '14:00' && hFim === '22:00'
-          ? 'Turno 2 - Tarde (14h - 22h)'
+        (hIni === '13:00' && hFim === '22:24') || (hIni === '14:00' && hFim === '22:00')
+          ? 'Turno 2 - Tarde (13h - 22h24)'
           : `Turno 2 - Tarde (${hIni} - ${hFim})`,
       sigla: 'T2',
       horarioInicio: hIni,
@@ -630,9 +632,9 @@ export function classificarTurnoEHorario(
     (hIni.startsWith('08:') && hFim.startsWith('14:')) || // legado já salvo, reconhecido como horista
     (hIni.startsWith('09:') && hFim.startsWith('15:'))
   ) {
-    // Horário explícito (incl. legado 08-14h) preservado; sem horário, oficial 09-18h.
+    // Horário explícito (incl. legados 09-18h e 08-14h) preservado; sem horário, oficial 09-18h24.
     if (!hIni) hIni = '09:00';
-    if (!hFim) hFim = '18:00';
+    if (!hFim) hFim = '18:24';
     return {
       status: 'TRABALHO',
       turno: 'Turno Horista',
@@ -644,12 +646,12 @@ export function classificarTurnoEHorario(
 
   // Turno 1 - Manhã (ou horário comercial/padrão)
   if (!hIni) hIni = '06:00';
-  if (!hFim) hFim = '14:00';
+  if (!hFim) hFim = '15:24';
   return {
     status: 'TRABALHO',
     turno:
-      hIni === '06:00' && hFim === '14:00'
-        ? 'Turno 1 - Manhã (06h - 14h)'
+      hIni === '06:00' && (hFim === '15:24' || hFim === '14:00')
+        ? 'Turno 1 - Manhã (06h - 15h24)'
         : `Turno 1 - Manhã (${hIni} - ${hFim})`,
     sigla: 'T1',
     horarioInicio: hIni,
@@ -671,10 +673,10 @@ export function normalizarTurnoPreferencialCadastro(turnoRaw?: string, horarioIn
   );
   if (classif.sigla === 'ADM') return 'Turno ADM (08h - 17h)';
   if (classif.sigla === 'HOR') return 'Turno Horista';
-  if (classif.sigla === 'T2') return 'Turno 2 - Tarde (14h - 22h)';
+  if (classif.sigla === 'T2') return 'Turno 2 - Tarde (13h - 22h24)';
   if (classif.status === 'FOLGA') return 'Folga';
   if (classif.status === 'FERIAS') return 'Férias';
-  return 'Turno 1 - Manhã (06h - 14h)';
+  return 'Turno 1 - Manhã (06h - 15h24)';
 }
 
 /**
@@ -1151,7 +1153,7 @@ export function estruturarRespostaEscalaOcr(
     copiaFielReconhecida: String(parsed.copiaFielReconhecida || '').trim(),
     simbolosEAbreviacoes: Array.isArray(parsed.simbolosEAbreviacoes)
       ? parsed.simbolosEAbreviacoes.map((s: any) => String(s || '').trim()).filter(Boolean)
-      : ['T1 = Manhã (06h-14h)', 'T2 = Tarde (14h-22h)', 'HOR = Horista', 'S / F = Folga'],
+      : ['T1 = Manhã (06h-15h24)', 'T2 = Tarde (13h-22h24)', 'HOR = Horista', 'S / F = Folga'],
     trocasDeEscalaIdentificadas: Array.isArray(parsed.trocasDeEscalaIdentificadas)
       ? parsed.trocasDeEscalaIdentificadas.map((t: any) => String(t || '').trim()).filter(Boolean)
       : [],

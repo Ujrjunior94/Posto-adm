@@ -238,10 +238,10 @@ export class OpenRouterProvider implements AIProvider {
 
     const systemPrompt = `Você é um leitor óptico (OCR) puramente visual de tabelas de escalas de trabalho em postos de combustível.
 Os turnos operacionais oficiais deste posto são:
-- T1: Turno 1 Manhã (06:00 às 14:00 ou "06-14")
-- T2: Turno 2 Tarde (14:00 às 22:00 ou "14-22")
-- HORISTA: Turno Horista (09:00 às 18:00 ou "HOR."/"HOR")
-- T3: Turno 3 Noite (22:00 às 06:00 ou "22-06")
+- T1: Turno 1 Manhã (06:00 às 15:24 ou "06-15"; legenda antiga "06-14" também é T1)
+- T2: Turno 2 Tarde (13:00 às 22:24 ou "13-22"; legenda antiga "14-22" também é T2)
+- HORISTA: Turno Horista (09:00 às 18:24 ou "HOR."/"HOR")
+- T3: Turno 3 Noite (22:00 às 07:24 ou "22-07"; legenda antiga "22-06" também é T3)
 - ADM: Administrativo (08:00 às 17:00 ou "ADM")
 - FOLGA: Folga Semanal / DSR ("FOLGA", "FOL", "DSR", "S", "F"); preserve "FOLGA*" exatamente com o asterisco, sem interpretar o significado
 - FÉRIAS: Férias ("FÉRIAS", "FERIAS", "FE", "FER")

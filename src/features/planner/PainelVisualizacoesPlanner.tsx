@@ -100,26 +100,26 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
   const t = (esc.turno || '').toLowerCase();
   const hIni = esc.horarioInicio || '';
 
-  // Turno 3 - Noite (22h - 06h)
+  // Turno 3 - Noite (22h - 07h24)
   if (
     t.includes('noite') ||
     t.includes('noturno') ||
     t.includes('turno 3') ||
     t.includes('3t') ||
     t === 't3' ||
-    (t.includes('22h') && !t.includes('14h')) ||
+    (t.includes('22h') && !t.includes('13h') && !t.includes('14h') && !t.includes('tarde') && !t.includes('turno 2')) ||
     hIni.startsWith('22:') ||
     hIni.startsWith('23:')
   ) {
     return {
       cor: 'bg-purple-100 text-purple-900 border-purple-300',
       icone: Moon,
-      nome: 'Turno 3 — Noite (22h–06h)',
+      nome: 'Turno 3 — Noite (22h–07h24)',
       sigla: 'T3',
     };
   }
 
-  // Turno Horista (09h - 18h; legado já salvo 08h - 14h também reconhecido)
+  // Turno Horista (09h - 18h24; anteriores 09h - 18h e 08h - 14h também reconhecidos)
   if (
     t.includes('horista') ||
     t === 'hor' ||
@@ -128,12 +128,12 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     return {
       cor: 'bg-teal-100 text-teal-900 border-teal-300',
       icone: Clock,
-      nome: 'Horista (09h–18h)',
+      nome: 'Horista (09h–18h24)',
       sigla: 'HOR',
     };
   }
 
-  // Turno 1 - Manhã (06h - 14h / 1T / T1)
+  // Turno 1 - Manhã (06h - 15h24; legado 06h - 14h / 1T / T1)
   if (
     t.includes('turno 1') ||
     t.includes('manhã') ||
@@ -143,18 +143,19 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     t === 't1' ||
     t === '1' ||
     t.includes('06h') ||
+    t.includes('06-15') ||
     t.includes('06-14') ||
     (hIni.startsWith('05:') || hIni.startsWith('06:') || hIni.startsWith('07:'))
   ) {
     return {
       cor: 'bg-amber-100 text-amber-900 border-amber-300',
       icone: Sunrise,
-      nome: 'Turno 1 — Manhã (06h–14h)',
+      nome: 'Turno 1 — Manhã (06h–15h24)',
       sigla: 'T1',
     };
   }
 
-  // Turno 2 - Tarde (14h - 22h / 2T / T2)
+  // Turno 2 - Tarde (13h - 22h24; legado 14h - 22h / 2T / T2)
   if (
     t.includes('tarde') ||
     t.includes('vespertino') ||
@@ -162,8 +163,9 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     t.includes('2t') ||
     t === 't2' ||
     t === '2' ||
+    t.includes('13-22') ||
     t.includes('14-22') ||
-    (t.includes('14h') && !t.includes('06h')) ||
+    ((t.includes('13h') || t.includes('14h')) && !t.includes('06h')) ||
     hIni.startsWith('12:') ||
     hIni.startsWith('13:') ||
     hIni.startsWith('14:') ||
@@ -173,7 +175,7 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     return {
       cor: 'bg-blue-100 text-blue-900 border-blue-300',
       icone: Sun,
-      nome: 'Turno 2 — Tarde (14h–22h)',
+      nome: 'Turno 2 — Tarde (13h–22h24)',
       sigla: 'T2',
     };
   }
@@ -188,11 +190,11 @@ export const obterMetaTurnoCompleta = (esc: Partial<Escala>) => {
     };
   }
 
-  // Turno 1 - Manhã (06h - 14h)
+  // Turno 1 - Manhã (06h - 15h24)
   return {
     cor: 'bg-amber-100 text-amber-900 border-amber-300',
     icone: Sunrise,
-    nome: 'Turno 1 — Manhã (06h–14h)',
+    nome: 'Turno 1 — Manhã (06h–15h24)',
     sigla: 'T1',
   };
 };
@@ -359,13 +361,13 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-slate-500 uppercase text-[10px]">Turnos Oficiais:</span>
             <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold">
-              T1: Manhã (06:00–14:00)
+              T1: Manhã (06:00–15:24)
             </span>
             <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 border border-blue-300 font-bold">
-              T2: Tarde (14:00–22:00)
+              T2: Tarde (13:00–22:24)
             </span>
             <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300 font-bold">
-              HOR: Horista (09:00–18:00)
+              HOR: Horista (09:00–18:24)
             </span>
             <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold">
               ADM: Administrativo (08:00–17:00)
@@ -740,7 +742,7 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
           {[
             {
-              titulo: 'T1 — Manhã (06h–14h)',
+              titulo: 'T1 — Manhã (06h–15h24)',
               badge: 'bg-amber-100 text-amber-900 border-amber-300',
               filtro: (e: Escala) =>
                 e.status === 'TRABALHO' &&
@@ -754,7 +756,7 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
                   e.turno.toUpperCase().startsWith('1T')),
             },
             {
-              titulo: 'T2 — Tarde (14h–22h)',
+              titulo: 'T2 — Tarde (13h–22h24)',
               badge: 'bg-blue-100 text-blue-900 border-blue-300',
               filtro: (e: Escala) =>
                 e.status === 'TRABALHO' &&
@@ -770,7 +772,7 @@ export const PainelVisualizacoesPlanner: React.FC<PainelVisualizacoesPlannerProp
                   e.turno.toUpperCase().startsWith('2T')),
             },
             {
-              titulo: 'HOR — Horista (09h–18h)',
+              titulo: 'HOR — Horista (09h–18h24)',
               badge: 'bg-teal-100 text-teal-900 border-teal-300',
               filtro: (e: Escala) =>
                 e.status === 'TRABALHO' &&

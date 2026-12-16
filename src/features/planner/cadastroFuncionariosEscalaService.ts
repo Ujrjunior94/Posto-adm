@@ -147,7 +147,7 @@ export function extrairCandidatosCadastroEscala(
       inferirTurnoPreferencialPorRegistro(i.horarioInicio, i.horarioFim, i.shiftName || i.rawShiftText)
     );
     const turnoPreferencial =
-      elementoMaisFrequente(turnosInferidos) || 'Turno 1 - Manhã (06h - 14h)';
+      elementoMaisFrequente(turnosInferidos) || 'Turno 1 - Manhã (06h - 15h24)';
 
     const turmas = itens.map((i) => i.turma).filter((t): t is TurmaEscala => t === 'IMPAR' || t === 'PAR');
     const alas = itens.map((i) => i.ala).filter((a): a is AlaTrabalho => a === 'GASOLINA' || a === 'DIESEL');
@@ -264,7 +264,7 @@ export function prepararFuncionariosParaCadastroEmLote(params: {
       ...(cand.modalidadeEscala ? { modalidadeEscala: cand.modalidadeEscala } : {}),
       status: 'ATIVO',
       dataAdmissao: agoraIso.slice(0, 10),
-      turnoPreferencial: cand.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+      turnoPreferencial: cand.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)',
       observacoes: 'Cadastrado a partir da leitura de escala por foto',
       criadoEm: agoraIso,
       atualizadoEm: agoraIso,

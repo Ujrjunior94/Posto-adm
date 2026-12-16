@@ -61,11 +61,11 @@ const PRESETS_HORARIO = [
   { label: '12x36 Manhã (06:00–18:00)', inicio: '06:00', fim: '18:00' },
   { label: '12x36 Reforço (10:00–22:00)', inicio: '10:00', fim: '22:00' },
   { label: '12x36 Noite (18:00–06:00)', inicio: '18:00', fim: '06:00' },
-  { label: 'T1 Manhã (06:00–14:00)', inicio: '06:00', fim: '14:00' },
-  { label: 'T2 Tarde (14:00–22:00)', inicio: '14:00', fim: '22:00' },
-  { label: 'T3 Noite (22:00–06:00)', inicio: '22:00', fim: '06:00' },
+  { label: 'T1 Manhã (06:00–15:24)', inicio: '06:00', fim: '15:24' },
+  { label: 'T2 Tarde (13:00–22:24)', inicio: '13:00', fim: '22:24' },
+  { label: 'T3 Noite (22:00–07:24)', inicio: '22:00', fim: '07:24' },
   { label: 'ADM (08:00–17:00)', inicio: '08:00', fim: '17:00' },
-  { label: 'Horista (09:00–18:00)', inicio: '09:00', fim: '18:00' },
+  { label: 'Horista (09:00–18:24)', inicio: '09:00', fim: '18:24' },
 ];
 
 
@@ -87,10 +87,15 @@ function valorGrade(rec: RegistroImportadoReconhecido): string {
   const sigla = (rec.shiftSigla || '').toUpperCase();
   if (sigla === 'HOR') return 'HOR';
   if (['T1', 'T2', 'T3'].includes(sigla)) return sigla;
-  if (rec.horarioInicio === '06:00' && rec.horarioFim === '14:00') return 'T1';
-  if (rec.horarioInicio === '14:00' && rec.horarioFim === '22:00') return 'T2';
+  // Horários atuais (5x2 42h) e legados já salvos são reconhecidos.
+  if (rec.horarioInicio === '06:00' && (rec.horarioFim === '15:24' || rec.horarioFim === '14:00')) return 'T1';
+  if (
+    (rec.horarioInicio === '13:00' && rec.horarioFim === '22:24') ||
+    (rec.horarioInicio === '14:00' && rec.horarioFim === '22:00')
+  )
+    return 'T2';
   if (rec.horarioInicio === '22:00') return 'T3';
-  if (rec.horarioInicio === '09:00' && rec.horarioFim === '18:00') return 'HOR';
+  if (rec.horarioInicio === '09:00' && (rec.horarioFim === '18:24' || rec.horarioFim === '18:00')) return 'HOR';
   if (rec.horarioInicio === '08:00' && rec.horarioFim === '14:00') return 'HOR'; // legado lido na foto
   return '';
 }

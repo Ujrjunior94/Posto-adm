@@ -4340,7 +4340,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
                         {esc.funcionarioNome}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {formatarDataBR(esc.data)} · {esc.horarioInicio || '06:00'} - {esc.horarioFim || '14:00'}
+                        {formatarDataBR(esc.data)} · {esc.horarioInicio || '06:00'} - {esc.horarioFim || '15:24'}
                       </div>
                     </div>
                     <div className="text-xs font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-md">

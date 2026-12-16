@@ -616,7 +616,7 @@ export const FechamentoCaixaView: React.FC<FechamentoProps> = ({
             <option value="Tarde">Turno 2 — Tarde</option>
             <option value="Turno 3">Turno 3 — Noite/Madrugada (Todos)</option>
             <option value="Turno 3 - Parte 1">Turno 3 — Parte 1 (22h - 00h)</option>
-            <option value="Turno 3 - Parte 2">Turno 3 — Parte 2 (00h - 06h)</option>
+            <option value="Turno 3 - Parte 2">Turno 3 — Parte 2 (00h - 07h24)</option>
             <option value="Horista">Turno Horista</option>
             <option value="ADM">Turno ADM — Administrativo</option>
           </select>

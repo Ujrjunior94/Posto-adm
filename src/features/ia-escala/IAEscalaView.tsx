@@ -206,15 +206,18 @@ export const normalizarTurno = (
     t.includes('turno 3') ||
     t.includes('noite') ||
     t.includes('noturno') ||
+    t.includes('22-07') ||
     t.includes('22-06') ||
-    (t.includes('22h') && !t.includes('14h')) ||
+    (t.includes('22h') && !t.includes('13h') && !t.includes('14h') && !t.includes('tarde') && !t.includes('turno 2')) ||
     inicioLimpo.startsWith('22:') ||
     inicioLimpo.startsWith('23:')
   ) {
     const hIni = inicioLimpo || '22:00';
-    const hFim = fimLimpo || '06:00';
+    const hFim = fimLimpo || '07:24';
     return {
-      turno: hIni === '22:00' && hFim === '06:00' ? 'Turno 3 - Noite (22h - 06h)' : `Noite (${hIni} - ${hFim})`,
+      turno:
+        hIni === '22:00' && (hFim === '07:24' || hFim === '06:00')
+          ? 'Turno 3 - Noite (22h - 07h24)' : `Noite (${hIni} - ${hFim})`,
       horarioInicio: hIni,
       horarioFim: hFim,
     };
@@ -250,13 +253,13 @@ export const normalizarTurno = (
   ) {
     return {
       turno: 'Turno Horista',
-      // Horário explícito (incl. legado 08-14h) é preservado; sem horário, oficial 09-18h.
+      // Horário explícito (incl. legados 09-18h e 08-14h) é preservado; sem horário, oficial 09-18h24.
       horarioInicio: inicioLimpo || HORISTA_HORARIO_INICIO,
       horarioFim: fimLimpo || HORISTA_HORARIO_FIM,
     };
   }
 
-  // Turno 1: Manhã (06h - 14h / 1T / T1)
+  // Turno 1: Manhã (06h - 15h24; legado 06h - 14h reconhecido / 1T / T1)
   if (
     t === '1' ||
     t === '1t' ||
@@ -270,6 +273,7 @@ export const normalizarTurno = (
     t.includes('manha') ||
     t.includes('manhã') ||
     t.includes('matutino') ||
+    t.includes('06-15') ||
     t.includes('06-14') ||
     t.includes('06h') ||
     t.includes('06:00') ||
@@ -278,15 +282,15 @@ export const normalizarTurno = (
     inicioLimpo.startsWith('07:')
   ) {
     const hIni = inicioLimpo || '06:00';
-    const hFim = fimLimpo || '14:00';
+    const hFim = fimLimpo || '15:24';
     return {
-      turno: 'Turno 1 - Manhã (06h - 14h)',
+      turno: 'Turno 1 - Manhã (06h - 15h24)',
       horarioInicio: hIni,
       horarioFim: hFim,
     };
   }
 
-  // Turno 2: Tarde (14h - 22h / 2T / T2)
+  // Turno 2: Tarde (13h - 22h24; legado 14h - 22h reconhecido / 2T / T2)
   if (
     t === '2' ||
     t === '2t' ||
@@ -297,8 +301,9 @@ export const normalizarTurno = (
     t.includes('turno 2') ||
     t.includes('turno2') ||
     t.includes('2 turno') ||
+    t.includes('13-22') ||
     t.includes('14-22') ||
-    (t.includes('14h') && !t.includes('06h')) ||
+    ((t.includes('13h') || t.includes('14h')) && !t.includes('06h')) ||
     t.includes('tarde') ||
     t === 'tar' ||
     t.includes('vespertino') ||
@@ -308,10 +313,10 @@ export const normalizarTurno = (
     inicioLimpo.startsWith('15:') ||
     inicioLimpo.startsWith('16:')
   ) {
-    const hIni = inicioLimpo || '14:00';
-    const hFim = fimLimpo || '22:00';
+    const hIni = inicioLimpo || '13:00';
+    const hFim = fimLimpo || '22:24';
     return {
-      turno: 'Turno 2 - Tarde (14h - 22h)',
+      turno: 'Turno 2 - Tarde (13h - 22h24)',
       horarioInicio: hIni,
       horarioFim: hFim,
     };
@@ -319,11 +324,11 @@ export const normalizarTurno = (
 
   // Turno 1: Manhã ou horário customizado
   const hIni = inicioLimpo || '06:00';
-  const hFim = fimLimpo || '14:00';
+  const hFim = fimLimpo || '15:24';
   return {
     turno:
-      hIni === '06:00' && hFim === '14:00'
-        ? 'Turno 1 - Manhã (06h - 14h)'
+      hIni === '06:00' && (hFim === '15:24' || hFim === '14:00')
+        ? 'Turno 1 - Manhã (06h - 15h24)'
         : rawTurno && !['1', 't1', 'm', 'manhã', 'manha'].includes(t)
         ? rawTurno.trim()
         : `Manhã (${hIni} - ${hFim})`,
@@ -729,7 +734,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     const footY = canvas.height - 40;
     ctx.fillStyle = '#64748b';
     ctx.font = 'italic 11px system-ui, sans-serif';
-    ctx.fillText('LEGENDA OPERACIONAL: T1 = Manhã (06h-14h) • T2 = Tarde (14h-22h) • HOR = Horista (09h-18h) • FOLGA = DSR Semanal', 36, footY);
+    ctx.fillText('LEGENDA OPERACIONAL: T1 = Manhã (06h-15h24) • T2 = Tarde (13h-22h24) • T3 = Noite (22h-07h24) • HOR = Horista (09h-18h24) • FOLGA = DSR', 36, footY);
 
     const dataUrl = canvas.toDataURL('image/png');
     setNomeArquivo('escala-operacional-demo.png');
@@ -859,7 +864,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
               String(itemTrabalho.horarioFim || ''),
               String(itemTrabalho.turno || '')
             )
-          : colab.sugestaoCadastroPrevio?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)';
+          : colab.sugestaoCadastroPrevio?.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)';
 
         const cargoInferido =
           colab.sugestaoCadastroPrevio?.cargo ||
@@ -1070,7 +1075,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       const turnoBase =
         itemTrabalhoBase?.turno ||
         c.sugestaoCadastroPrevio?.turnoPreferencial ||
-        'Turno 1 - Manhã (06h - 14h)';
+        'Turno 1 - Manhã (06h - 15h24)';
       const turnoNorm = normalizarTurno(
         turnoBase,
         itemTrabalhoBase?.horarioInicio,
@@ -1163,7 +1168,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
           cargo: 'Frentista',
           funcao: 'Frentista',
           setor: 'Pista',
-          turnoPreferencial: 'Turno 1 - Manhã (06h - 14h)',
+          turnoPreferencial: 'Turno 1 - Manhã (06h - 15h24)',
           turma: '' as const,
           ala: '' as const,
           cpf: '',
@@ -1216,7 +1221,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       setor: setorFinal,
       ...(sug.ala ? { ala: sug.ala } : {}),
       ...(sug.turma ? { turma: sug.turma } : {}),
-      turnoPreferencial: sug.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+      turnoPreferencial: sug.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)',
       dataAdmissao: agoraIso.slice(0, 10),
       status: 'ATIVO',
       observacoes: 'Cadastrado via Reconhecimento de Escala por Foto',
@@ -1375,7 +1380,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
           setor: setorFinal,
           ...(sug?.ala ? { ala: sug.ala } : {}),
           ...(sug?.turma ? { turma: sug.turma } : {}),
-          turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+          turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)',
           dataAdmissao: agoraIso.slice(0, 10),
           status: 'ATIVO',
           observacoes: 'Cadastrado em lote via Reconhecimento de Escala por Foto',
@@ -1470,9 +1475,9 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
           return {
             ...i,
             status: 'TRABALHO',
-            turno: 'Turno 1 - Manhã (06h - 14h)',
+            turno: 'Turno 1 - Manhã (06h - 15h24)',
             horarioInicio: '06:00',
-            horarioFim: '14:00',
+            horarioFim: '15:24',
           };
         }
         return { ...i, status: novoStatus };
@@ -1503,8 +1508,8 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
     setItensEscala((prev) => {
       const idx = prev.findIndex((i) => i.funcionarioNome === nome && i.data === dataIso);
       const opcoes: Array<{ turno: string; inicio: string; fim: string; status: EscalaStatus }> = [
-        { turno: 'Turno 1 - Manhã (06h - 14h)', inicio: '06:00', fim: '14:00', status: 'TRABALHO' },
-        { turno: 'Turno 2 - Tarde (14h - 22h)', inicio: '14:00', fim: '22:00', status: 'TRABALHO' },
+        { turno: 'Turno 1 - Manhã (06h - 15h24)', inicio: '06:00', fim: '15:24', status: 'TRABALHO' },
+        { turno: 'Turno 2 - Tarde (13h - 22h24)', inicio: '13:00', fim: '22:24', status: 'TRABALHO' },
         { turno: 'Turno Horista', inicio: HORISTA_HORARIO_INICIO, fim: HORISTA_HORARIO_FIM, status: 'TRABALHO' },
         { turno: 'Folga', inicio: '00:00', fim: '00:00', status: 'FOLGA' },
       ];
@@ -1516,7 +1521,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
           proxIdx = 0; // Vai para Turno 1 (Manhã)
         } else if (itemAtual.turno.includes('Turno 1') || itemAtual.turno.includes('Manhã') || itemAtual.turno.includes('06h') || itemAtual.turno.includes('1T')) {
           proxIdx = 1; // Vai para Turno 2 (Tarde)
-        } else if (itemAtual.turno.includes('Turno 2') || itemAtual.turno.includes('Tarde') || itemAtual.turno.includes('2T') || (itemAtual.turno.includes('14h') && !itemAtual.turno.includes('06h'))) {
+        } else if (itemAtual.turno.includes('Turno 2') || itemAtual.turno.includes('Tarde') || itemAtual.turno.includes('2T') || ((itemAtual.turno.includes('13h') || itemAtual.turno.includes('14h')) && !itemAtual.turno.includes('06h'))) {
           proxIdx = 2; // Vai para Turno Horista
         } else {
           proxIdx = 3; // Vai para Folga
@@ -1542,9 +1547,9 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
             funcionarioId: funcMatch?.id || '',
             data: dataIso,
             diaSemana: '',
-            turno: 'Turno 1 - Manhã (06h - 14h)',
+            turno: 'Turno 1 - Manhã (06h - 15h24)',
             horarioInicio: '06:00',
-            horarioFim: '14:00',
+            horarioFim: '15:24',
             status: 'TRABALHO',
             confianca: 'ALTA',
             observacao: 'Alocado manualmente pelo gestor',
@@ -1612,7 +1617,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
               setor: setorFinal,
               ...(sug?.ala ? { ala: sug.ala } : {}),
               ...(sug?.turma ? { turma: sug.turma } : {}),
-              turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+              turnoPreferencial: sug?.turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)',
               dataAdmissao: agoraCadastroIso.slice(0, 10),
               status: 'ATIVO',
               observacoes: 'Cadastrado automaticamente ao aprovar escala por foto',
@@ -1896,7 +1901,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
       (i) => i.status === 'TRABALHO' && (i.turno.includes('Turno 1') || i.turno.includes('Manhã') || i.turno.includes('06h') || i.turno.includes('1T'))
     ).length;
     const totalT2 = itensEscala.filter(
-      (i) => i.status === 'TRABALHO' && (i.turno.includes('Turno 2') || i.turno.includes('Tarde') || i.turno.includes('2T') || (i.turno.includes('14h') && !i.turno.includes('06h')))
+      (i) => i.status === 'TRABALHO' && (i.turno.includes('Turno 2') || i.turno.includes('Tarde') || i.turno.includes('2T') || ((i.turno.includes('13h') || i.turno.includes('14h')) && !i.turno.includes('06h')))
     ).length;
     const totalHorista = itensEscala.filter(
       (i) => i.status === 'TRABALHO' && i.turno.includes('Horista')
@@ -2467,15 +2472,15 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
             <div className="grid grid-cols-1 gap-1 text-[11px] text-slate-600">
               <div className="flex items-center justify-between p-1.5 bg-amber-50/70 rounded border border-amber-100">
                 <span className="font-bold text-amber-900">T1 — Manhã:</span>
-                <span className="font-mono font-semibold">06:00 às 14:00 (T1, 06-14, 1, M)</span>
+                <span className="font-mono font-semibold">06:00 às 15:24 (T1, 06-15, 1, M)</span>
               </div>
               <div className="flex items-center justify-between p-1.5 bg-blue-50/70 rounded border border-blue-100">
                 <span className="font-bold text-blue-900">T2 — Tarde:</span>
-                <span className="font-mono font-semibold">14:00 às 22:00 (T2, 14-22, 2, T)</span>
+                <span className="font-mono font-semibold">13:00 às 22:24 (T2, 13-22, 2, T)</span>
               </div>
               <div className="flex items-center justify-between p-1.5 bg-teal-50/70 rounded border border-teal-100">
                 <span className="font-bold text-teal-900">HORISTA:</span>
-                <span className="font-mono font-semibold">09:00 às 18:00 (HOR, HORISTA, H)</span>
+                <span className="font-mono font-semibold">09:00 às 18:24 (HOR, HORISTA, H)</span>
               </div>
               <div className="flex items-center justify-between p-1.5 bg-indigo-50/70 rounded border border-indigo-100">
                 <span className="font-bold text-indigo-900">ADM — Administrativo:</span>
@@ -2733,7 +2738,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                           <select
                             value={
                               colab.sugestaoCadastroPrevio.turnoPreferencial ||
-                              'Turno 1 - Manhã (06h - 14h)'
+                              'Turno 1 - Manhã (06h - 15h24)'
                             }
                             onChange={(e) =>
                               handleAtualizarSugestaoCadastro(idx, {
@@ -2742,9 +2747,9 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                             }
                             className="w-full min-h-[44px] px-2 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-semibold text-slate-900"
                           >
-                            <option value="Turno 1 - Manhã (06h - 14h)">T1 Manhã (06h-14h)</option>
-                            <option value="Turno 2 - Tarde (14h - 22h)">T2 Tarde (14h-22h)</option>
-                            <option value="Turno 3 - Noite (22h - 06h)">T3 Noite (22h-06h)</option>
+                            <option value="Turno 1 - Manhã (06h - 15h24)">T1 Manhã (06h-15h24)</option>
+                            <option value="Turno 2 - Tarde (13h - 22h24)">T2 Tarde (13h-22h24)</option>
+                            <option value="Turno 3 - Noite (22h - 07h24)">T3 Noite (22h-07h24)</option>
                             <option value="12x36 Manhã/Dia (06h - 18h)">12x36 Dia (06h-18h)</option>
                             <option value="12x36 Reforço (10h - 22h)">12x36 Reforço (10h-22h)</option>
                             <option value="12x36 Noite (18h - 06h)">12x36 Noite (18h-06h)</option>
@@ -2945,9 +2950,9 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                         funcionarioId: funcionarios[0]?.id || '',
                         data: dataPadrao,
                         diaSemana: 'SEG',
-                        turno: 'Turno 1 - Manhã (06h - 14h)',
+                        turno: 'Turno 1 - Manhã (06h - 15h24)',
                         horarioInicio: '06:00',
-                        horarioFim: '14:00',
+                        horarioFim: '15:24',
                         intervalo: '1h',
                         setor: 'Pista',
                         funcao: 'Frentista',
@@ -3177,7 +3182,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                                   ? 'T3'
                                   : isT2
                                   ? 'T2'
-                                  : isT1 && item.horarioInicio === '06:00' && item.horarioFim === '14:00'
+                                  : isT1 && item.horarioInicio === '06:00' && (item.horarioFim === '15:24' || item.horarioFim === '14:00')
                                   ? 'T1'
                                   : `${item.horarioInicio}`;
 
@@ -3277,13 +3282,13 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-slate-500 font-semibold text-[11px]">Legenda de Turnos:</span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-100 border border-amber-300 text-amber-900 rounded text-[10px] font-bold">
-                          T1: Manhã (06h às 14h)
+                          T1: Manhã (06h às 15h24)
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 border border-blue-300 text-blue-900 rounded text-[10px] font-bold">
-                          T2: Tarde (14h às 22h)
+                          T2: Tarde (13h às 22h24)
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-teal-100 border border-teal-300 text-teal-900 rounded text-[10px] font-bold">
-                          HOR: Horista (09h às 18h)
+                          HOR: Horista (09h às 18h24)
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-100 border border-indigo-300 text-indigo-900 rounded text-[10px] font-bold">
                           ADM: Administrativo (08h às 17h)
@@ -3344,11 +3349,11 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                                   className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-[11px] font-medium text-slate-800 focus:ring-1 focus:ring-purple-500 focus:outline-none"
                                 >
                                   {![
-                                    'Turno 1 - Manhã (06h - 14h)',
-                                    'Turno 2 - Tarde (14h - 22h)',
+                                    'Turno 1 - Manhã (06h - 15h24)',
+                                    'Turno 2 - Tarde (13h - 22h24)',
                                     'Turno Horista',
                                     'Turno ADM (08h - 17h)',
-                                    'Turno 3 - Noite (22h - 06h)',
+                                    'Turno 3 - Noite (22h - 07h24)',
                                     'Plantão',
                                     'Folga',
                                     'Férias',
@@ -3356,11 +3361,11 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                                   ].includes(item.turno) && (
                                     <option value={item.turno}>{item.turno}</option>
                                   )}
-                                  <option value="Turno 1 - Manhã (06h - 14h)">Turno 1 — Manhã (06h - 14h)</option>
-                                  <option value="Turno 2 - Tarde (14h - 22h)">Turno 2 — Tarde (14h - 22h)</option>
-                                  <option value="Turno Horista">Turno Horista (09h - 18h)</option>
+                                  <option value="Turno 1 - Manhã (06h - 15h24)">Turno 1 — Manhã (06h - 15h24)</option>
+                                  <option value="Turno 2 - Tarde (13h - 22h24)">Turno 2 — Tarde (13h - 22h24)</option>
+                                  <option value="Turno Horista">Turno Horista (09h - 18h24)</option>
                                   <option value="Turno ADM (08h - 17h)">Turno ADM — Administrativo (08h - 17h)</option>
-                                  <option value="Turno 3 - Noite (22h - 06h)">Turno 3 — Noite (22h - 06h)</option>
+                                  <option value="Turno 3 - Noite (22h - 07h24)">Turno 3 — Noite (22h - 07h24)</option>
                                   <option value="Plantão">Plantão / 12x36</option>
                                   <option value="Folga">Folga / DSR</option>
                                   <option value="Férias">Férias</option>
@@ -3382,7 +3387,7 @@ export const IAEscalaView: React.FC<IAEscalaViewProps> = ({
                                   <span>às</span>
                                   <input
                                     type="time"
-                                    value={item.horarioFim === 'não identificado' ? '14:00' : item.horarioFim}
+                                    value={item.horarioFim === 'não identificado' ? '15:24' : item.horarioFim}
                                     onChange={(e) =>
                                       setItensEscala((prev) =>
                                         prev.map((it) =>

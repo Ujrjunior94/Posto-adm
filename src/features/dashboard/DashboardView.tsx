@@ -73,7 +73,7 @@ export const DashboardView: React.FC<DashboardProps> = ({
   const horaAtual = new Date().getHours();
 
   const turnoAtual =
-    horaAtual < 14
+    horaAtual < 13
       ? { nome: 'Turno 1 — Manhã', icone: Sunrise }
       : { nome: 'Turno 2 — Tarde', icone: Sun };
   const TurnoIcone = turnoAtual.icone;

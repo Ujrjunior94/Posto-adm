@@ -30,7 +30,7 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
   const [cargo, setCargo] = useState('Frentista');
   const [funcao, setFuncao] = useState('Abastecimento de Pista');
   const [status, setStatus] = useState<FuncionarioStatus>('ATIVO');
-  const [turnoPreferencial, setTurnoPreferencial] = useState('Turno 1 - Manhã (06h - 14h)');
+  const [turnoPreferencial, setTurnoPreferencial] = useState('Turno 1 - Manhã (06h - 15h24)');
   const [observacoes, setObservacoes] = useState('');
   const [erroMsg, setErroMsg] = useState('');
 
@@ -49,20 +49,20 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
       val.includes('06h') ||
       val.includes('06-14')
     ) {
-      return 'Turno 1 - Manhã (06h - 14h)';
+      return 'Turno 1 - Manhã (06h - 15h24)';
     }
     if (
       val.includes('tarde') ||
       val.includes('turno 2') ||
       val === 't2' ||
       val.includes('2t') ||
-      (val.includes('14h') && !val.includes('06h'))
+      ((val.includes('13h') || val.includes('14h')) && !val.includes('06h'))
     ) {
-      return 'Turno 2 - Tarde (14h - 22h)';
+      return 'Turno 2 - Tarde (13h - 22h24)';
     }
     if (val.includes('folga') || val === 's' || val === 'dsr' || val === 'fol') return 'Folga';
     if (val.includes('ferias') || val.includes('férias') || val === 'fe' || val === 'fer') return 'Férias';
-    return 'Turno 1 - Manhã (06h - 14h)';
+    return 'Turno 1 - Manhã (06h - 15h24)';
   };
 
   const abrirNovo = () => {
@@ -77,7 +77,7 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
     setAla('');
     setTurma('');
     setStatus('ATIVO');
-    setTurnoPreferencial('Turno 1 - Manhã (06h - 14h)');
+    setTurnoPreferencial('Turno 1 - Manhã (06h - 15h24)');
     setObservacoes('');
     setErroMsg('');
     setIsModalOpen(true);
@@ -137,7 +137,7 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
       ...(turma ? { turma } : {}),
       status: status || 'ATIVO',
       dataAdmissao: editingFuncionario ? editingFuncionario.dataAdmissao : agora.slice(0, 10),
-      turnoPreferencial: turnoPreferencial || 'Turno 1 - Manhã (06h - 14h)',
+      turnoPreferencial: turnoPreferencial || 'Turno 1 - Manhã (06h - 15h24)',
       observacoes: observacoes.trim() || '',
       criadoEm: editingFuncionario ? editingFuncionario.criadoEm : agora,
       atualizadoEm: agora,
@@ -597,12 +597,12 @@ export const FuncionariosView: React.FC<FuncionariosViewProps> = ({ funcionarios
                   onChange={(e) => setTurnoPreferencial(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 >
-                  <option value="Turno 1 - Manhã (06h - 14h)">T1 — Manhã (06h-14h)</option>
-                  <option value="Turno 2 - Tarde (14h - 22h)">T2 — Tarde (14h-22h)</option>
+                  <option value="Turno 1 - Manhã (06h - 15h24)">T1 — Manhã (06h-15h24)</option>
+                  <option value="Turno 2 - Tarde (13h - 22h24)">T2 — Tarde (13h-22h24)</option>
                   <option value="12x36 Manhã/Dia (06h - 18h)">12x36 — Dia (06h-18h)</option>
                   <option value="12x36 Reforço (10h - 22h)">12x36 — Reforço (10h-22h)</option>
                   <option value="12x36 Noite (18h - 06h)">12x36 — Noite (18h-06h)</option>
-                  <option value="Turno Horista">HOR — Horista (09h-18h)</option>
+                  <option value="Turno Horista">HOR — Horista (09h-18h24)</option>
                   <option value="Turno ADM (08h - 17h)">ADM — Administrativo</option>
                   <option value="Folga">FOL — Folga</option>
                   <option value="Férias">FER — Férias</option>

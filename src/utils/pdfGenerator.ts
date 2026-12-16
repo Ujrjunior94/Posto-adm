@@ -1446,7 +1446,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(5.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(`Data: ${formatarDataBR(esc.data)} · Horário: ${esc.horarioInicio || '06:00'} às ${esc.horarioFim || '14:00'}`, MARGIN + 3, curY + 7.5);
+      doc.text(`Data: ${formatarDataBR(esc.data)} · Horário: ${esc.horarioInicio || '06:00'} às ${esc.horarioFim || '15:24'}`, MARGIN + 3, curY + 7.5);
 
       curY += itemH + 1.5;
     });

@@ -13,7 +13,7 @@ import { normalizarTextoComparacao } from '../../services/geminiOcrService';
 export type TipoConflitoEscala =
   | 'INTERJORNADA_INSUFICIENTE' // Menos de 11h entre o término de um turno e o início do próximo
   | 'DOBRA_DE_TURNO_DIRETO' // Turnos colados ou consecutivos imediatos sem intervalo
-  | 'DIAS_CONSECUTIVOS_SEM_DESCANSO' // Mais de 6 dias seguidos de trabalho sem folga semanal (DSR / 6x1)
+  | 'DIAS_CONSECUTIVOS_SEM_DESCANSO' // Mais de 5 dias seguidos de trabalho sem folga (5x2, termo aditivo CCT)
   | 'TURNO_SEM_COBERTURA' // Turno com 0 colaboradores escalados no dia
   | 'COBERTURA_ABAIXO_DO_MINIMO' // Turno com menos colaboradores do que o mínimo configurado
   | 'COBERTURA_ALA_ABAIXO_MINIMO' // Hora do dia com < 2 colaboradores na ala Gasolina ou Diesel
@@ -79,7 +79,7 @@ export interface ConfiguracaoRegrasEscala {
   minimoColaboradoresPorTurno: Record<string, number>;
   minimoColaboradoresPadrao: number;
   horasMinimasInterjornada: number; // Padrão: 11 horas (CLT Art. 66)
-  maximoDiasConsecutivos: number; // Padrão: 6 dias (Escala 6x1 / CLT Art. 67)
+  maximoDiasConsecutivos: number; // Padrão: 5 dias (Escala 5x2 / termo aditivo CCT 2026/2027)
   alertarTurnoDescoberto: boolean; // Padrão: true
   turnosMonitorados: Array<{ sigla: string; nome: string; inicioPadrao: string; fimPadrao: string }>;
   validarCoberturaPorAlaHoraAHora?: boolean; // Padrão: automático quando há alas/12x36
@@ -97,12 +97,12 @@ export const REGRAS_PADRAO_ESCALA: ConfiguracaoRegrasEscala = {
   },
   minimoColaboradoresPadrao: 1,
   horasMinimasInterjornada: 11,
-  maximoDiasConsecutivos: 6,
+  maximoDiasConsecutivos: 5,
   alertarTurnoDescoberto: true,
   turnosMonitorados: [
-    { sigla: 'T1', nome: '1º Turno (Manhã 06h-14h)', inicioPadrao: '06:00', fimPadrao: '14:00' },
-    { sigla: 'T2', nome: '2º Turno (Tarde 14h-22h)', inicioPadrao: '14:00', fimPadrao: '22:00' },
-    { sigla: 'T3', nome: '3º Turno (Noite 22h-06h)', inicioPadrao: '22:00', fimPadrao: '06:00' },
+    { sigla: 'T1', nome: '1º Turno (Manhã 06h-15h24)', inicioPadrao: '06:00', fimPadrao: '15:24' },
+    { sigla: 'T2', nome: '2º Turno (Tarde 13h-22h24)', inicioPadrao: '13:00', fimPadrao: '22:24' },
+    { sigla: 'T3', nome: '3º Turno (Noite 22h-07h24)', inicioPadrao: '22:00', fimPadrao: '07:24' },
   ],
   minimoPorAlaPorHora: 2,
 };
@@ -157,13 +157,13 @@ export function normalizarSiglaTurno(
   ) {
     return 'PLT';
   }
-  // Horista atual 09-18h e legado já salvo 08-14h são reconhecidos como HOR.
+  // Horista atual 09-18h24, anterior 09-18h e legado 08-14h são reconhecidos como HOR.
   if (t.includes('horista') || t === 'hor' || isHorarioHoristaReconhecido(h, (horarioFim || '').trim()))
     return 'HOR';
   if (t.includes('noite') || t.includes('turno 3') || t === 't3' || h.startsWith('22:') || h.startsWith('23:')) {
     return 'T3';
   }
-  // T1 - Manhã (06h - 14h / 1T / T1)
+  // T1 - Manhã (06h - 15h24; legado 06h - 14h também reconhecido / 1T / T1)
   if (
     t.includes('turno 1') ||
     t.includes('manhã') ||
@@ -179,7 +179,7 @@ export function normalizarSiglaTurno(
   ) {
     return 'T1';
   }
-  // T2 - Tarde (14h - 22h / 2T / T2)
+  // T2 - Tarde (13h - 22h24; legado 14h - 22h também reconhecido / 2T / T2)
   if (
     t.includes('turno 2') ||
     t.includes('tarde') ||
@@ -187,8 +187,9 @@ export function normalizarSiglaTurno(
     t.includes('2t') ||
     t === 't2' ||
     t === '2' ||
+    t.includes('13-22') ||
     t.includes('14-22') ||
-    (t.includes('14h') && !t.includes('06h')) ||
+    ((t.includes('13h') || t.includes('14h')) && !t.includes('06h')) ||
     h.startsWith('12:') ||
     h.startsWith('13:') ||
     h.startsWith('14:') ||
@@ -208,11 +209,11 @@ export function obterHorariosPadraoTurno(sigla: string, entradaInformada?: strin
   }
   switch (sigla) {
     case 'T1':
-      return { inicio: '06:00', fim: '14:00' };
+      return { inicio: '06:00', fim: '15:24' };
     case 'T2':
-      return { inicio: '14:00', fim: '22:00' };
+      return { inicio: '13:00', fim: '22:24' };
     case 'T3':
-      return { inicio: '22:00', fim: '06:00' };
+      return { inicio: '22:00', fim: '07:24' };
     case 'HOR':
       // Sem horário informado, usa o oficial atual. Registro legado com 08:00-14:00
       // informado é preservado acima (descanso calculado pelo horário realmente salvo).
@@ -220,7 +221,7 @@ export function obterHorariosPadraoTurno(sigla: string, entradaInformada?: strin
     case 'PLT':
       return { inicio: '06:00', fim: '18:00' };
     default:
-      return { inicio: '06:00', fim: '14:00' };
+      return { inicio: '06:00', fim: '15:24' };
   }
 }
 
@@ -548,10 +549,10 @@ export function analisarConflitosEscala(params: {
       }
 
       const [hIni] = (horarioValido ? inicio : '06:00').split(':').map(Number);
-      const [hFim] = (horarioValido ? fim : '14:00').split(':').map(Number);
+      const [hFim] = (horarioValido ? fim : '15:24').split(':').map(Number);
       const diaOffsetFim = hFim <= hIni ? 1 : 0;
       const tsInicio = calcularTimestamp(esc.data, horarioValido ? inicio : '06:00', 0);
-      const tsFim = calcularTimestamp(esc.data, horarioValido ? fim : '14:00', diaOffsetFim);
+      const tsFim = calcularTimestamp(esc.data, horarioValido ? fim : '15:24', diaOffsetFim);
 
       if (!jornadasPorFuncionario.has(funcKey)) {
         jornadasPorFuncionario.set(funcKey, []);
@@ -579,7 +580,7 @@ export function analisarConflitosEscala(params: {
   });
 
   // =========================================================================
-  // 1. AUDITORIA INDIVIDUAL: Duplicidades, Sobreposições, Interjornada e 6x1
+  // 1. AUDITORIA INDIVIDUAL: Duplicidades, Sobreposições, Interjornada e dias seguidos (5x2)
   // =========================================================================
   const todosFuncionariosKeys = Array.from(
     new Set([
@@ -714,7 +715,7 @@ export function analisarConflitosEscala(params: {
       }
     }
 
-    // 1.3 Excesso de Dias Consecutivos Trabalhados sem Folga (Regra 6x1 / Limite CLT Artigo 67)
+    // 1.3 Excesso de Dias Consecutivos Trabalhados sem Folga (escala 5x2: alerta acima de 5 dias seguidos)
     const diasTrabalhadosSet = new Set(jornadas.map((j) => j.dia));
     let diasConsecutivos = 0;
     let diaInicioStreak = 1;
@@ -730,18 +731,18 @@ export function analisarConflitosEscala(params: {
             id: `dias-sem-descanso-${funcIdReal}-${dataIso}`,
             tipo: 'DIAS_CONSECUTIVOS_SEM_DESCANSO',
             severidade: diasConsecutivos >= 8 ? 'CRITICO' : 'AVISO',
-            titulo: 'Trabalho Consecutivo sem Folga Semanal (DSR)',
+            titulo: 'Mais de 5 dias seguidos de trabalho (5x2)',
             descricao: `${nomeFunc} está escalado há ${diasConsecutivos} dias consecutivos de trabalho (desde o dia ${String(
               diaInicioStreak
             ).padStart(2, '0')}) sem nenhuma folga DSR.`,
             explicacaoLegal:
-              'CLT Artigo 67 & Súmula 444 TST: É assegurado a todo empregado um descanso semanal remunerado de 24 horas consecutivas, obrigatoriamente após no máximo 6 dias seguidos de trabalho.',
+              'Termo aditivo à CCT 2026/2027 (escala 5x2): 5 dias de trabalho e 2 folgas semanais de 24h, uma preferencialmente aos domingos, com teto de 42h semanais.',
             funcionarioId: funcIdReal,
             funcionarioNome: nomeFunc,
             data: dataIso,
             diaMes: d,
             detalhes: { diasConsecutivos },
-            sugestaoCorrecao: `Conceda Folga (S) no dia ${String(d).padStart(2, '0')} para cumprir a escala legal 6x1.`,
+            sugestaoCorrecao: `Conceda folga no dia ${String(d).padStart(2, '0')} para não passar de 5 dias seguidos na escala 5x2.`,
           };
 
           conflitos.push(conflito);

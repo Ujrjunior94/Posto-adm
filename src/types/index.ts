@@ -81,7 +81,7 @@ export interface RegiaoImagemEscala {
   rotulo?: string;
 }
 
-export type SiglaTurnoOficial = 'T1' | 'T2' | 'HOR' | 'ADM' | 'FOL' | 'FER';
+export type SiglaTurnoOficial = 'T1' | 'T2' | 'T3' | 'HOR' | 'ADM' | 'FOL' | 'FER';
 
 export interface TurnoOficialConfig {
   id: string;
@@ -97,59 +97,110 @@ export interface TurnoOficialConfig {
   descricao: string;
 }
 
-/** Horário oficial atual do turno horista: 09h às 18h. */
+/**
+ * Horários oficiais da escala 5x2 a partir de 16/12/2026 (termo aditivo à CCT
+ * 2026/2027 SINPOSBA x Sindicombustíveis Bahia): 42h semanais, 8h24 trabalhadas
+ * + 1h de descanso por dia = 9h24 de presença no posto.
+ */
+export const T1_HORARIO_INICIO = '06:00';
+export const T1_HORARIO_FIM = '15:24';
+export const T1_FAIXA_HORARIO = '06:00-15:24';
+export const T1_TURNO_ID = 'Turno 1 - Manhã (06h - 15h24)';
 export const HORISTA_HORARIO_INICIO = '09:00';
-export const HORISTA_HORARIO_FIM = '18:00';
-export const HORISTA_FAIXA_HORARIO = '09:00-18:00';
-/** Horário antigo do horista (registros já salvos): continua reconhecido como horista na leitura. */
+export const HORISTA_HORARIO_FIM = '18:24';
+export const HORISTA_FAIXA_HORARIO = '09:00-18:24';
+export const T2_HORARIO_INICIO = '13:00';
+export const T2_HORARIO_FIM = '22:24';
+export const T2_FAIXA_HORARIO = '13:00-22:24';
+export const T2_TURNO_ID = 'Turno 2 - Tarde (13h - 22h24)';
+export const T3_HORARIO_INICIO = '22:00';
+export const T3_HORARIO_FIM = '07:24';
+export const T3_FAIXA_HORARIO = '22:00-07:24';
+export const T3_TURNO_ID = 'Turno 3 - Noite (22h - 07h24)';
+
+/** Horários antigos (registros já salvos, anteriores a 16/12/2026): continuam reconhecidos na leitura, sem migração. */
+export const T1_LEGADO_HORARIO_FIM = '14:00';
+export const T1_LEGADO_FAIXA_HORARIO = '06:00-14:00';
+export const T1_LEGADO_TURNO_ID = 'Turno 1 - Manhã (06h - 14h)';
 export const HORISTA_LEGADO_HORARIO_INICIO = '08:00';
 export const HORISTA_LEGADO_HORARIO_FIM = '14:00';
 export const HORISTA_LEGADO_FAIXA_HORARIO = '08:00-14:00';
+/** Horista imediatamente anterior (09–18h, até 15/12/2026): também reconhecido. */
+export const HORISTA_ANTERIOR_HORARIO_FIM = '18:00';
+export const HORISTA_ANTERIOR_FAIXA_HORARIO = '09:00-18:00';
+export const T2_LEGADO_HORARIO_INICIO = '14:00';
+export const T2_LEGADO_HORARIO_FIM = '22:00';
+export const T2_LEGADO_FAIXA_HORARIO = '14:00-22:00';
+export const T2_LEGADO_TURNO_ID = 'Turno 2 - Tarde (14h - 22h)';
+export const T3_LEGADO_HORARIO_FIM = '06:00';
+export const T3_LEGADO_FAIXA_HORARIO = '22:00-06:00';
+export const T3_LEGADO_TURNO_ID = 'Turno 3 - Noite (22h - 06h)';
 
 export function isHorarioHoristaAtual(inicio?: string, fim?: string): boolean {
   return inicio === HORISTA_HORARIO_INICIO && fim === HORISTA_HORARIO_FIM;
 }
 
 export function isHorarioHoristaLegado(inicio?: string, fim?: string): boolean {
-  return inicio === HORISTA_LEGADO_HORARIO_INICIO && fim === HORISTA_LEGADO_HORARIO_FIM;
+  return (
+    (inicio === HORISTA_LEGADO_HORARIO_INICIO && fim === HORISTA_LEGADO_HORARIO_FIM) ||
+    (inicio === HORISTA_HORARIO_INICIO && fim === HORISTA_ANTERIOR_HORARIO_FIM)
+  );
 }
 
-/** Horista atual (09–18h) ou legado já salvo (08–14h). */
+/** Horista atual (09–18h24), anterior (09–18h) ou legado já salvo (08–14h). */
 export function isHorarioHoristaReconhecido(inicio?: string, fim?: string): boolean {
   return isHorarioHoristaAtual(inicio, fim) || isHorarioHoristaLegado(inicio, fim);
 }
 
+/** T1 atual (06–15h24) ou legado já salvo (06–14h). */
+export function isHorarioT1Reconhecido(inicio?: string, fim?: string): boolean {
+  return inicio === T1_HORARIO_INICIO && (fim === T1_HORARIO_FIM || fim === T1_LEGADO_HORARIO_FIM);
+}
+
+/** T2 atual (13–22h24) ou legado já salvo (14–22h). */
+export function isHorarioT2Reconhecido(inicio?: string, fim?: string): boolean {
+  return (
+    (inicio === T2_HORARIO_INICIO && fim === T2_HORARIO_FIM) ||
+    (inicio === T2_LEGADO_HORARIO_INICIO && fim === T2_LEGADO_HORARIO_FIM)
+  );
+}
+
+/** T3 atual (22–07h24) ou legado já salvo (22–06h). */
+export function isHorarioT3Reconhecido(inicio?: string, fim?: string): boolean {
+  return inicio === T3_HORARIO_INICIO && (fim === T3_HORARIO_FIM || fim === T3_LEGADO_HORARIO_FIM);
+}
+
 export const TURNOS_OFICIAIS_POSTO: TurnoOficialConfig[] = [
   {
-    id: 'Turno 1 - Manhã (06h - 14h)',
+    id: T1_TURNO_ID,
     sigla: 'T1',
-    nome: 'Turno 1 — Manhã (06h às 14h)',
+    nome: 'Turno 1 — Manhã (06h às 15h24)',
     nomeCurto: 'Turno 1 (Manhã)',
-    inicio: '06:00',
-    fim: '14:00',
+    inicio: T1_HORARIO_INICIO,
+    fim: T1_HORARIO_FIM,
     tipo: 'TRABALHO',
     corBadge: 'bg-amber-100 text-amber-900 border-amber-300',
     corTexto: 'text-amber-800',
     corBorda: 'border-amber-200',
-    descricao: '06h00 às 14h00',
+    descricao: '06h00 às 15h24 (8h24 + 1h descanso)',
   },
   {
-    id: 'Turno 2 - Tarde (14h - 22h)',
+    id: T2_TURNO_ID,
     sigla: 'T2',
-    nome: 'Turno 2 — Tarde (14h às 22h)',
+    nome: 'Turno 2 — Tarde (13h às 22h24)',
     nomeCurto: 'Turno 2 (Tarde)',
-    inicio: '14:00',
-    fim: '22:00',
+    inicio: T2_HORARIO_INICIO,
+    fim: T2_HORARIO_FIM,
     tipo: 'TRABALHO',
     corBadge: 'bg-blue-100 text-blue-900 border-blue-300',
     corTexto: 'text-blue-800',
     corBorda: 'border-blue-200',
-    descricao: '14h00 às 22h00',
+    descricao: '13h00 às 22h24 (8h24 + 1h descanso)',
   },
   {
     id: 'Turno Horista',
     sigla: 'HOR',
-    nome: 'Turno Horista (09h às 18h)',
+    nome: 'Turno Horista (09h às 18h24)',
     nomeCurto: 'Turno Horista',
     inicio: HORISTA_HORARIO_INICIO,
     fim: HORISTA_HORARIO_FIM,
@@ -157,7 +208,20 @@ export const TURNOS_OFICIAIS_POSTO: TurnoOficialConfig[] = [
     corBadge: 'bg-teal-100 text-teal-900 border-teal-300',
     corTexto: 'text-teal-800',
     corBorda: 'border-teal-200',
-    descricao: '09h00 às 18h00',
+    descricao: '09h00 às 18h24 (8h24 + 1h descanso)',
+  },
+  {
+    id: T3_TURNO_ID,
+    sigla: 'T3',
+    nome: 'Turno 3 — Noite (22h às 07h24)',
+    nomeCurto: 'Turno 3 (Noite)',
+    inicio: T3_HORARIO_INICIO,
+    fim: T3_HORARIO_FIM,
+    tipo: 'TRABALHO',
+    corBadge: 'bg-violet-100 text-violet-900 border-violet-300',
+    corTexto: 'text-violet-800',
+    corBorda: 'border-violet-200',
+    descricao: '22h00 às 07h24 (8h24 + 1h descanso)',
   },
   {
     id: 'Turno ADM (08h - 17h)',
@@ -766,7 +830,7 @@ export interface RateioTurno {
   id: string;
   postoId: string;
   data: string; // YYYY-MM-DD
-  turno: string; // 'Turno 1 - Manhã (06h - 14h)', 'Turno 2 - Tarde (14h - 22h)', 'Turno Horista'
+  turno: string; // 'Turno 1 - Manhã (06h - 15h24)', 'Turno 2 - Tarde (13h - 22h24)', 'Turno Horista' (ids antigos reconhecidos)
   tipo: TipoDiferencaTurno;
   valorTotalDiferenca: number; // Valor total da falta ou sobra do caixa do turno
   totalIntegrantesEscalados: number;

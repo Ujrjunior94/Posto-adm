@@ -129,25 +129,25 @@ export function normalizarTipoTurno(turno: string): TipoTurnoSequencia {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-  if (t.includes('parte 2') || t.includes('00h - 06h') || t.includes('turno 4') || t.includes('madrugada')) {
+  if (t.includes('parte 2') || t.includes('00h - 07h24') || t.includes('00h - 06h') || t.includes('turno 4') || t.includes('madrugada')) {
     return 'T3_P2';
   }
   if (t.includes('parte 1') || t.includes('22h - 00h')) {
     return 'T3_P1';
   }
-  if (t.includes('turno 1') || t.includes('manha') || t.includes('06h - 14h')) {
+  if (t.includes('turno 1') || t.includes('manha') || t.includes('06h - 15h24') || t.includes('06h - 14h')) {
     return 'T1';
   }
-  if (t.includes('turno 2') || t.includes('tarde') || t.includes('14h - 22h')) {
+  if (t.includes('turno 2') || t.includes('tarde') || t.includes('13h - 22h24') || t.includes('14h - 22h')) {
     return 'T2';
   }
-  if (t.includes('turno 3') || t.includes('noite') || t.includes('22h - 06h')) {
+  if (t.includes('turno 3') || t.includes('noite') || t.includes('22h - 07h24') || t.includes('22h - 06h')) {
     return 'T3_NOITE';
   }
   if (t.includes('adm') || t.includes('08h - 17h')) {
     return 'ADM';
   }
-  if (t.includes('horista') || t.includes('09h - 18h') || t.includes('08h - 14h')) {
+  if (t.includes('horista') || t.includes('09h - 18h24') || t.includes('09h - 18h') || t.includes('08h - 14h')) {
     return 'HORISTA';
   }
   return 'OUTRO';
@@ -305,7 +305,7 @@ export function encontrarFechamentoAnteriorSequencia(params: {
       return {
         fechamento: deHojeT1,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta do Turno 1 - Manhã (06h - 14h).',
+        motivo: 'Segue sequência direta do Turno 1 - Manhã (06h - 15h24).',
       };
     }
   } else if (tipoAtual === 'T3_P1' || tipoAtual === 'T3_NOITE') {
@@ -314,7 +314,7 @@ export function encontrarFechamentoAnteriorSequencia(params: {
       return {
         fechamento: deHojeT2,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta do Turno 2 - Tarde (14h - 22h).',
+        motivo: 'Segue sequência direta do Turno 2 - Tarde (13h - 22h24).',
       };
     }
   }
@@ -457,7 +457,7 @@ export function encontrarFechamentoSeguinteSequencia(params: {
       return {
         fechamento: deAmanhaT1,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 14h) do dia seguinte.',
+        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 15h24) do dia seguinte.',
       };
     }
   } else if (tipoAtual === 'T3_P2') {
@@ -466,7 +466,7 @@ export function encontrarFechamentoSeguinteSequencia(params: {
       return {
         fechamento: deHojeT1,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 14h).',
+        motivo: 'Segue sequência direta para o Turno 1 - Manhã (06h - 15h24).',
       };
     }
   } else if (tipoAtual === 'T1') {
@@ -475,7 +475,7 @@ export function encontrarFechamentoSeguinteSequencia(params: {
       return {
         fechamento: deHojeT2,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta para o Turno 2 - Tarde (14h - 22h).',
+        motivo: 'Segue sequência direta para o Turno 2 - Tarde (13h - 22h24).',
       };
     }
   } else if (tipoAtual === 'T2') {
@@ -486,7 +486,7 @@ export function encontrarFechamentoSeguinteSequencia(params: {
       return {
         fechamento: deHojeT3,
         segueSequenciaExata: true,
-        motivo: 'Segue sequência direta para o Turno 3 - Noite (22h - 06h).',
+        motivo: 'Segue sequência direta para o Turno 3 - Noite (22h - 07h24).',
       };
     }
     if (!postoUsaTurno3 && diaSeguinte) {
