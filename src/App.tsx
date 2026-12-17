@@ -64,8 +64,6 @@ import {
   Scale,
   Sun,
   Sunrise,
-  ChevronDown,
-  ChevronUp,
   PanelLeftClose,
   PanelLeftOpen,
   Eye,
@@ -106,6 +104,8 @@ interface MenuCategoryDef {
   items: MenuItemDef[];
 }
 
+// Modelo B: grade de atalhos grandes na home (Dia a dia) e todo o resto
+// agrupado em "Mais opções", sem destino duplicado.
 const MENU_PRIMARY_CATEGORIES: MenuCategoryDef[] = [
   {
     title: 'Principal',
@@ -120,7 +120,7 @@ const MENU_PRIMARY_CATEGORIES: MenuCategoryDef[] = [
     ],
   },
   {
-    title: 'Operação',
+    title: 'Dia a dia',
     items: [
       {
         id: 'fechamento',
@@ -137,18 +137,6 @@ const MENU_PRIMARY_CATEGORIES: MenuCategoryDef[] = [
         description: 'Bombas e aferição 20L',
       },
       {
-        id: 'tanques',
-        label: 'Tanques & Régua',
-        shortLabel: 'Tanques',
-        icon: Fuel,
-        description: 'Níveis e arqueação',
-      },
-    ],
-  },
-  {
-    title: 'Equipe & Escala',
-    items: [
-      {
         id: 'planner',
         label: 'Planner & Escalas',
         shortLabel: 'Escala',
@@ -156,43 +144,45 @@ const MENU_PRIMARY_CATEGORIES: MenuCategoryDef[] = [
         description: 'Escala mensal e turnos',
       },
       {
-        id: 'ia-escala',
-        label: 'Escala por Foto',
-        shortLabel: 'Foto Escala',
-        icon: Sparkles,
-        description: 'Importar folha por foto',
+        id: 'tanques',
+        label: 'Tanques & Régua',
+        shortLabel: 'Tanques',
+        icon: Fuel,
+        description: 'Níveis e arqueação',
       },
       {
-        id: 'funcionarios',
-        label: 'Equipe',
-        shortLabel: 'Equipe',
-        icon: Users,
-        description: 'Frentistas e cargos',
-      },
-    ],
-  },
-  {
-    title: 'Gestão do Posto',
-    items: [
-      {
-        id: 'configuracao',
-        label: 'Configuração do Posto',
-        shortLabel: 'Configuração',
-        icon: Settings,
-        description: 'Perfil, tanques, bicos e senhas',
+        id: 'balanco-mensal',
+        label: 'Balanço Mensal',
+        shortLabel: 'Balanço',
+        icon: ClipboardList,
+        description: 'Estoque entre balanços da empresa',
       },
       {
-        id: 'relatorios',
-        label: 'Relatórios',
-        shortLabel: 'Relatórios',
-        icon: FileText,
-        description: 'Exportação e auditoria',
+        id: 'lmc',
+        label: 'LMC — Movimentação',
+        shortLabel: 'LMC',
+        icon: BookOpen,
+        description: 'Livro de movimentação ANP',
       },
     ],
   },
 ];
 
 const MENU_SECONDARY_ITEMS: MenuItemDef[] = [
+  {
+    id: 'funcionarios',
+    label: 'Equipe',
+    shortLabel: 'Equipe',
+    icon: Users,
+    description: 'Frentistas e cargos',
+  },
+  {
+    id: 'ia-escala',
+    label: 'Escala por Foto',
+    shortLabel: 'Foto Escala',
+    icon: Sparkles,
+    description: 'Importar folha por foto',
+  },
   {
     id: 'sobras-faltas',
     label: 'Sobras & Rateio',
@@ -201,32 +191,32 @@ const MENU_SECONDARY_ITEMS: MenuItemDef[] = [
     description: 'Rateio de diferenças por turno',
   },
   {
-    id: 'lmc',
-    label: 'LMC — Movimentação',
-    shortLabel: 'LMC',
-    icon: BookOpen,
-    description: 'Livro de movimentação ANP',
-  },
-  {
-    id: 'balanco-mensal',
-    label: 'Balanço Mensal',
-    shortLabel: 'Balanço',
-    icon: ClipboardList,
-    description: 'Estoque entre balanços da empresa',
-  },
-  {
     id: 'analises',
     label: 'Qualidade & ANP',
     shortLabel: 'Qualidade',
     icon: TestTubes,
     description: 'Proveta D32 e densidades',
   },
+  {
+    id: 'relatorios',
+    label: 'Relatórios',
+    shortLabel: 'Relatórios',
+    icon: FileText,
+    description: 'Exportação e auditoria',
+  },
+  {
+    id: 'configuracao',
+    label: 'Configuração do Posto',
+    shortLabel: 'Configuração',
+    icon: Settings,
+    description: 'Perfil, tanques, bicos e senhas',
+  },
 ];
 
 const MENU_CATEGORIES: MenuCategoryDef[] = [
   ...MENU_PRIMARY_CATEGORIES,
   {
-    title: 'Mais Módulos',
+    title: 'Mais opções',
     items: MENU_SECONDARY_ITEMS,
   },
 ];
@@ -253,7 +243,6 @@ const MainApp: React.FC = () => {
   const [abrirAfericaoAoEntrar, setAbrirAfericaoAoEntrar] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [maisModulosAberto, setMaisModulosAberto] = useState(false);
   const [modalLimpezaAberto, setModalLimpezaAberto] = useState(false);
   const [limpandoDados, setLimpandoDados] = useState(false);
   const [toastSucesso, setToastSucesso] = useState('');
@@ -313,7 +302,6 @@ const MainApp: React.FC = () => {
 
   const carregandoEstrutura = carregandoTanques || carregandoBicos;
   const podeGerir = Boolean(userProfile);
-  const abaSecundariaAtiva = MENU_SECONDARY_ITEMS.some((i) => i.id === activeTab);
 
   // Turno operacional ao vivo baseado no relógio (Turno 1 = Manhã, Turno 2 = Tarde)
   const horaAtual = new Date().getHours();
@@ -862,9 +850,9 @@ const MainApp: React.FC = () => {
           )}
         </div>
 
-        {/* Lista de Navegação Enxuta por Grupos + "Mais módulos" Recolhível */}
+        {/* Navegação por grupos: Início, Dia a dia e Mais opções */}
         <nav aria-label="Menu lateral" className="flex-1 px-2 py-2 space-y-3 overflow-y-auto">
-          {MENU_PRIMARY_CATEGORIES.map((category) => (
+          {MENU_CATEGORIES.map((category) => (
             <div key={category.title} className="space-y-0.5">
               {!sidebarCollapsed && (
                 <div className="px-2.5 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -897,62 +885,18 @@ const MainApp: React.FC = () => {
             </div>
           ))}
 
-          {/* Secundários Recolhidos em "Mais módulos" */}
-          <div className="pt-2 border-t border-slate-800 space-y-1">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setMaisModulosAberto((v) => !v)}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
-              >
-                <span>Mais módulos</span>
-                {maisModulosAberto || abaSecundariaAtiva ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-
-            {(sidebarCollapsed || maisModulosAberto || abaSecundariaAtiva) && (
-              <div className="space-y-0.5">
-                {MENU_SECONDARY_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-sidebar-tab={item.id}
-                      onClick={() => setActiveTab(item.id)}
-                      title={item.label}
-                      className={`w-full flex items-center ${
-                        sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-1.5'
-                      } rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                      }`}
-                    >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                    </button>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => setModalLimpezaAberto(true)}
-                  className={`w-full flex items-center ${
-                    sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-1.5'
-                  } rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition cursor-pointer`}
-                  title="Remover Demonstração"
-                >
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span>Remover Demonstração</span>}
-                </button>
-              </div>
-            )}
+          <div className="pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => setModalLimpezaAberto(true)}
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-1.5'
+              } rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition cursor-pointer`}
+              title="Remover Demonstração"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Remover Demonstração</span>}
+            </button>
           </div>
         </nav>
 
@@ -1002,14 +946,14 @@ const MainApp: React.FC = () => {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          aria-label="Abrir Menu Mais"
+          aria-label="Abrir Mais opções"
           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-200 hover:bg-slate-800 transition cursor-pointer"
         >
           <Menu className="w-5 h-5" />
         </button>
       </header>
 
-      {/* Drawer "Mais" no Mobile (Acesso organizado e óbvio à Configuração e secundários) */}
+      {/* Drawer "Mais opções" no Mobile: Início + telas fora da grade, sem duplicar */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex print:hidden">
           <div
@@ -1036,54 +980,33 @@ const MainApp: React.FC = () => {
             </div>
 
             <div className="flex-1 p-3 space-y-4 overflow-y-auto">
-              {/* Destaque claro para Configuração do Posto dentro de Mais */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('configuracao');
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full min-h-[48px] flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold transition cursor-pointer ${
-                  activeTab === 'configuracao'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-800 text-white hover:bg-slate-700'
-                }`}
-              >
-                <Settings className="w-5 h-5 shrink-0" />
-                <span>Configuração do Posto</span>
-              </button>
-
-              {MENU_CATEGORIES.map((category) => {
-                const itensFiltrados = category.items.filter((it) => it.id !== 'configuracao');
-                if (itensFiltrados.length === 0) return null;
-                return (
-                  <div key={category.title} className="space-y-1">
-                    <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      {category.title}
-                    </div>
-                    {itensFiltrados.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeTab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveTab(item.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                            active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-                          }`}
-                        >
-                          <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
+              {MENU_CATEGORIES.filter((c) => c.title !== 'Dia a dia').map((category) => (
+                <div key={category.title} className="space-y-1">
+                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {category.title}
                   </div>
-                );
-              })}
+                  {category.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                          active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Icon className={`w-5 h-5 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
 
               <div className="pt-2 border-t border-slate-800 space-y-1">
                 <button
@@ -1210,7 +1133,7 @@ const MainApp: React.FC = () => {
         )}
 
         {/* Conteúdo Principal Renderizado */}
-        <main className="flex-1 p-3 sm:p-5 md:p-6 pb-24 md:pb-8 md:overflow-y-auto max-w-6xl mx-auto w-full print:p-0 print:m-0 print:max-w-none print:overflow-visible">
+        <main className="flex-1 p-3 sm:p-5 md:p-6 pb-8 md:overflow-y-auto max-w-6xl mx-auto w-full print:p-0 print:m-0 print:max-w-none print:overflow-visible">
           {activeTab === 'dashboard' && (
             <DashboardView
               postoNome={postoNome}
@@ -1232,6 +1155,7 @@ const MainApp: React.FC = () => {
                 setAbrirAfericaoAoEntrar(true);
                 setActiveTab('afericoes');
               }}
+              onAbrirMaisOpcoes={() => setMobileMenuOpen(true)}
             />
           )}
 
@@ -1357,82 +1281,6 @@ const MainApp: React.FC = () => {
           )}
         </main>
 
-        {/* Barra de Navegação Inferior Fixa no Mobile (5 Destinos Essenciais) */}
-        <nav
-          aria-label="Navegação inferior"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 h-16 px-2 grid grid-cols-5 items-center print:hidden pb-safe"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('dashboard');
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              activeTab === 'dashboard' ? 'text-blue-400 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-            <span>Início</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('afericoes');
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              ['afericoes', 'tanques', 'fechamento', 'lmc', 'balanco-mensal', 'analises', 'sobras-faltas'].includes(activeTab)
-                ? 'text-blue-400 font-bold'
-                : 'text-slate-400'
-            }`}
-          >
-            <Gauge className="w-5 h-5" />
-            <span>Pista</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('planner');
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              ['planner', 'ia-escala'].includes(activeTab) ? 'text-blue-400 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <Calendar className="w-5 h-5" />
-            <span>Escala</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('funcionarios');
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              activeTab === 'funcionarios' ? 'text-blue-400 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-            <span>Equipe</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              mobileMenuOpen || ['configuracao', 'relatorios'].includes(activeTab)
-                ? 'text-blue-400 font-bold'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Menu className="w-5 h-5" />
-            <span>Mais</span>
-          </button>
-        </nav>
       </div>
     </div>
   );

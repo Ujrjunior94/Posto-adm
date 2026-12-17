@@ -13,21 +13,18 @@ import {
   LMCRegistro,
 } from '../../types';
 import {
-  Users,
   Calendar,
   DollarSign,
-  AlertTriangle,
   Fuel,
   Gauge,
   ChevronDown,
   ChevronUp,
-  Plus,
-  Settings,
   Sunrise,
   Sun,
-  ArrowRight,
   BarChart3,
   Scale,
+  BookOpen,
+  Menu,
 } from 'lucide-react';
 import { formatarMoeda } from '../../utils/calculations';
 import { obterCoresCombustivel } from '../../utils/fuelColors';
@@ -52,6 +49,7 @@ interface DashboardProps {
   registrosLMC?: LMCRegistro[];
   onNavigate: (aba: string) => void;
   onIniciarAfericao?: () => void;
+  onAbrirMaisOpcoes?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardProps> = ({
@@ -68,6 +66,7 @@ export const DashboardView: React.FC<DashboardProps> = ({
   registrosLMC = [],
   onNavigate,
   onIniciarAfericao,
+  onAbrirMaisOpcoes,
 }) => {
   const [mostrarDetalhesHoje, setMostrarDetalhesHoje] = useState(false);
   const [mostrarGraficos, setMostrarGraficos] = useState(false);
@@ -101,185 +100,95 @@ export const DashboardView: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
-      {/* 1. Cabeçalho Enxuto com 1 Ação Principal */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span className="font-semibold text-slate-700 truncate">{postoNome}</span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-              <TurnoIcone className="w-3.5 h-3.5 text-blue-600" />
-              {turnoAtual.nome}
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
-            Início do Posto
-          </h1>
+      {/* Modelo B: cabeçalho simples, sem botões duplicados */}
+      <section className="px-1 pt-1">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span className="font-semibold text-slate-700 truncate">{postoNome}</span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+            <TurnoIcone className="w-3.5 h-3.5 text-blue-600" />
+            {turnoAtual.nome}
+          </span>
         </div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">Início do Posto</h1>
+        <p className="text-sm text-slate-500 mt-0.5">Tudo que usa no dia, em botões grandes.</p>
+      </section>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => (onIniciarAfericao ? onIniciarAfericao() : onNavigate('afericoes'))}
-            className="flex-1 sm:flex-none min-h-[48px] px-4 py-2 text-sm font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Gauge className="w-4 h-4" />
-            <span>Iniciar Aferição</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('balanco-mensal')}
-            className="flex-1 sm:flex-none min-h-[48px] px-4 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Scale className="w-4 h-4" />
-            <span>Balanço Mensal</span>
-          </button>
-          {podeGerir && (
+      {/* Grade de atalhos grandes do dia a dia */}
+      <section aria-label="Atalhos do dia a dia" className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        {[
+          { id: 'fechamento', titulo: 'Fechamento', subtitulo: 'de Caixa', icone: DollarSign, cor: 'bg-blue-600' },
+          { id: 'afericoes', titulo: 'Aferição', subtitulo: '20 litros', icone: Gauge, cor: 'bg-amber-600' },
+          { id: 'planner', titulo: 'Escala', subtitulo: 'da equipe', icone: Calendar, cor: 'bg-violet-600' },
+          { id: 'tanques', titulo: 'Tanques', subtitulo: 'e régua', icone: Fuel, cor: 'bg-teal-600' },
+          { id: 'balanco-mensal', titulo: 'Balanço', subtitulo: 'Mensal', icone: Scale, cor: 'bg-emerald-600' },
+          { id: 'lmc', titulo: 'LMC', subtitulo: 'movimentação', icone: BookOpen, cor: 'bg-slate-900' },
+        ].map((item) => {
+          const Icone = item.icone;
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={() => onNavigate('configuracao')}
-              className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 border border-slate-300 bg-white hover:bg-slate-50 rounded-xl transition inline-flex items-center gap-2 cursor-pointer"
+              onClick={() =>
+                item.id === 'afericoes' && onIniciarAfericao
+                  ? onIniciarAfericao()
+                  : onNavigate(item.id)
+              }
+              className="min-h-[128px] bg-white border border-slate-200 hover:border-blue-300 active:bg-slate-50 rounded-3xl p-4 text-left transition cursor-pointer"
             >
-              <Settings className="w-4 h-4 text-slate-600" />
-              <span>Configuração do Posto</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('fechamento')}
-            className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Novo Fechamento</span>
-          </button>
-        </div>
-      </section>
-
-      {/* 2. Resumo Curto do Dia (3 números essenciais) */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('fechamento')}
-          className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 text-left transition cursor-pointer"
-        >
-          <div className="text-xs font-semibold text-slate-500">Caixa hoje</div>
-          <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-            {carregandoDados ? 'Carregando...' : formatarMoeda(totalConferidoHoje)}
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            {fechamentosHoje.length} turno(s) fechado(s)
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('planner')}
-          className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 text-left transition cursor-pointer"
-        >
-          <div className="text-xs font-semibold text-slate-500">Equipe hoje</div>
-          <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-            {carregandoDados ? 'Carregando...' : `${escaladosHoje.length} em pista`}
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            {frentistasAtivos.length} ativos · {folgasHoje.length} folga(s)
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate(podeGerir ? 'configuracao' : 'afericoes')}
-          className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 text-left transition cursor-pointer"
-        >
-          <div className="text-xs font-semibold text-slate-500">Pista configurada</div>
-          <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-            {carregandoDados ? 'Carregando...' : `${tanques.length} tanques · ${bicos.length} bicos`}
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            {divergenciasCombustivel > 0 ? (
-              <span className="text-amber-700 font-semibold">
-                {divergenciasCombustivel} alerta(s) de combustível
+              <span className={`w-12 h-12 rounded-2xl ${item.cor} text-white flex items-center justify-center`}>
+                <Icone className="w-6 h-6" />
               </span>
-            ) : (
-              `${afericoesHoje.length} aferição(ões) 20L hoje`
-            )}
-          </div>
-        </button>
+              <span className="block text-lg font-bold text-slate-900 mt-3 leading-tight">{item.titulo}</span>
+              <span className="block text-sm text-slate-500">{item.subtitulo}</span>
+            </button>
+          );
+        })}
       </section>
 
-      {/* 3. Atalhos Grandes e Diretos */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('afericoes')}
-          className="min-h-[72px] bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-              <Gauge className="w-5 h-5" />
+      {/* Resumo de hoje (só leitura, sem levar para tela repetida) */}
+      <section aria-label="Resumo de hoje" className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5">
+        <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Resumo de hoje</div>
+        {carregandoDados ? (
+          <p className="text-sm text-slate-500 mt-2">Carregando...</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-2">
+              <span className="text-lg font-bold text-slate-900">
+                Caixa {formatarMoeda(totalConferidoHoje)}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">·</span>
+              <span className="text-lg font-bold text-slate-900">
+                {afericoesHoje.length} aferição(ões) hoje
+              </span>
             </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate">Pista e Bicos</div>
-              <div className="text-xs text-slate-500 truncate">Aferição 20L</div>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('planner')}
-          className="min-h-[72px] bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate">Escala</div>
-              <div className="text-xs text-slate-500 truncate">Planner e foto</div>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('fechamento')}
-          className="min-h-[72px] bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <DollarSign className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate">Caixa</div>
-              <div className="text-xs text-slate-500 truncate">Fechamento</div>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate(podeGerir ? 'configuracao' : 'funcionarios')}
-          className="min-h-[72px] bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              {podeGerir ? <Settings className="w-5 h-5" /> : <Users className="w-5 h-5" />}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate">
-                {podeGerir ? 'Configurar' : 'Equipe'}
-              </div>
-              <div className="text-xs text-slate-500 truncate">
-                {podeGerir ? 'Posto e senhas' : 'Funcionários'}
-              </div>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
-        </button>
+            <p className="text-sm text-slate-500 mt-1">
+              {escaladosHoje.length} na pista agora · {fechamentosHoje.length} turno(s) fechado(s) ·{' '}
+              {tanques.length} tanques · {bicos.length} bicos
+              {divergenciasCombustivel > 0 && (
+                <span className="text-amber-700 font-semibold">
+                  {' '}· {divergenciasCombustivel} alerta(s) de combustível
+                </span>
+              )}
+            </p>
+          </>
+        )}
       </section>
+
+      {/* Mais opções: todo o resto, sem duplicar a grade */}
+      <button
+        type="button"
+        onClick={() => onAbrirMaisOpcoes?.()}
+        className="md:hidden w-full min-h-[64px] bg-slate-900 hover:bg-slate-800 text-white rounded-3xl px-5 py-3 text-left transition cursor-pointer"
+      >
+        <span className="flex items-center justify-center gap-2 text-base font-bold">
+          <Menu className="w-5 h-5" />
+          Mais opções
+        </span>
+        <span className="block text-center text-xs text-slate-400 mt-0.5">
+          Equipe · Relatórios · Configuração
+        </span>
+      </button>
 
       {/* 4. Seções Secundárias Recolhíveis */}
       <section className="space-y-3">
@@ -311,13 +220,6 @@ export const DashboardView: React.FC<DashboardProps> = ({
                   <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
                     Tanques ({tanques.length})
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('tanques')}
-                    className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Abrir Régua
-                  </button>
                 </div>
 
                 {carregandoDados && tanques.length === 0 ? (
@@ -373,13 +275,6 @@ export const DashboardView: React.FC<DashboardProps> = ({
                     <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
                       Escalados hoje ({escaladosHoje.length})
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('planner')}
-                      className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      Abrir Planner
-                    </button>
                   </div>
                   {escaladosHoje.length === 0 ? (
                     <p className="text-xs text-slate-500">Sem colaboradores escalados hoje.</p>
@@ -462,7 +357,6 @@ export const DashboardView: React.FC<DashboardProps> = ({
                 fechamentos={fechamentos}
                 registrosLMC={registrosLMC}
                 bicos={bicos}
-                onNavigateToLMC={() => onNavigate('lmc')}
               />
               <VendasPorBicoChart fechamentos={fechamentos} bicos={bicos} />
             </div>
