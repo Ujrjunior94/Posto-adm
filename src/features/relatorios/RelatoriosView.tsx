@@ -955,8 +955,8 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
       doc.setFontSize(13);
       doc.text(
         relatorioAlvo === 'BALANCO_CONSOLIDADO'
-          ? 'MEU POSTO 2.0 — RELATÓRIO GERAL: FECHAMENTO, AUDITORIA, ANÁLISE & AFERIÇÕES'
-          : `MEU POSTO 2.0 — RELATÓRIO OPERACIONAL: ${relatorioAlvo}`,
+          ? 'MEU POSTO 2.0 — RELATÓRIO GERAL'
+          : `MEU POSTO 2.0 — RELATÓRIO: ${relatorioAlvo}`,
         14,
         12
       );
@@ -965,48 +965,19 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
       doc.setFontSize(8.5);
       doc.setTextColor(203, 213, 225);
       doc.text(
-        `Período: ${dataInicio || 'Início'} até ${dataFim || 'Atual'}   |   Emitido em: ${dataHoraEmissao}   |   Documento Auditável 24h`,
+        `Período: ${dataInicio || 'Início'} até ${dataFim || 'Atual'}   |   Emitido em: ${dataHoraEmissao}`,
         14,
         20
       );
 
       let currentY = 34;
 
-      // VISÃO GERAL EXECUTIVA DOS 4 PILARES (No Balanço Consolidado)
-      if (relatorioAlvo === 'BALANCO_CONSOLIDADO') {
-        autoTable(doc, {
-          startY: currentY,
-          head: [
-            [
-              '1. FECHAMENTO DE CAIXA',
-              '2. AFERIÇÕES METROLÓGICAS (20L)',
-              '3. ANÁLISES & QUALIDADE ANP',
-              '4. TRILHA DE AUDITORIA',
-            ],
-          ],
-          body: [
-            [
-              `Turnos: ${balancoConsolidado.totalFechamentos}\nBombas: ${formatarMoeda(balancoConsolidado.totalConferido)}\nRecolhido: ${formatarMoeda(balancoConsolidado.totalInformado)}\nSaldo: ${formatarMoeda(balancoConsolidado.saldoDiferenca)}`,
-              `Testes 20L: ${balancoConsolidado.totalAfericoes}\nVol. Total: ${balancoConsolidado.volumeTotalAferido.toFixed(1)} L (${formatarMoeda(balancoConsolidado.valorTotalAfericoesGeral)})\nDesvio Médio: ${balancoConsolidado.desvioMedioMl > 0 ? '+' : ''}${balancoConsolidado.desvioMedioMl} ml\nImpacto 1.000L: ${balancoConsolidado.impactoMedioGeralLitros1000L > 0 ? '+' : ''}${balancoConsolidado.impactoMedioGeralLitros1000L.toFixed(2)} L/m³`,
-              `Ensaios: ${balancoConsolidado.totalAnalises}\nConformes: ${balancoConsolidado.analisesConformes} (${balancoConsolidado.taxaConformidadeAnalises}%)\nNorma NBR 5992 / ANP\nGasolina / Etanol / Diesel`,
-              `Eventos: ${balancoConsolidado.totalAuditoria}\nMódulos: ${balancoConsolidado.modulosAuditoriaQtd}\nOperadores: ${balancoConsolidado.usuariosAuditoriaQtd}\n100% Rastreado em Nuvem`,
-            ],
-          ],
-          theme: 'grid',
-          headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8, fontStyle: 'bold', halign: 'center' },
-          bodyStyles: { fontSize: 7.5, textColor: [30, 41, 59], cellPadding: 2.5, fontStyle: 'bold' },
-          margin: { left: 14, right: 14 },
-        });
-
-        currentY = (doc as any).lastAutoTable.finalY + 8;
-      }
-
       // 1. SEÇÃO DE FECHAMENTOS (Para BALANCO_CONSOLIDADO ou FECHAMENTOS)
       if (relatorioAlvo === 'BALANCO_CONSOLIDADO' || relatorioAlvo === 'FECHAMENTOS') {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
         doc.setTextColor(15, 23, 42);
-        doc.text('1. BALANÇO FINANCEIRO CONSOLIDADO — FECHAMENTOS DE CAIXA', 14, currentY);
+        doc.text('Fechamentos de caixa', 14, currentY);
         currentY += 4;
 
         // Resumo Executivo de Fechamentos
@@ -1040,45 +1011,12 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
 
         currentY = (doc as any).lastAutoTable.finalY + 5;
 
-        // Composição por Meio de Pagamento
-        autoTable(doc, {
-          startY: currentY,
-          head: [
-            [
-              'PIX Pista',
-              'Cartões (Deb/Cred)',
-              'Dinheiro / Depósito',
-              'Notas a Prazo',
-              'PIX CNPJ',
-              'Despesas / Vales',
-              'Outros',
-            ],
-          ],
-          body: [
-            [
-              formatarMoeda(balancoConsolidado.meiosPagamento.pix),
-              formatarMoeda(balancoConsolidado.meiosPagamento.cartao),
-              formatarMoeda(balancoConsolidado.meiosPagamento.deposito),
-              formatarMoeda(balancoConsolidado.meiosPagamento.nota),
-              formatarMoeda(balancoConsolidado.meiosPagamento.pixCnpj),
-              formatarMoeda(balancoConsolidado.meiosPagamento.despesa),
-              formatarMoeda(balancoConsolidado.meiosPagamento.outros),
-            ],
-          ],
-          theme: 'striped',
-          headStyles: { fillColor: [71, 85, 105], textColor: 255, fontSize: 7.5 },
-          bodyStyles: { fontSize: 8 },
-          margin: { left: 14, right: 14 },
-        });
-
-        currentY = (doc as any).lastAutoTable.finalY + 6;
-
         // Listagem Detalhada de Fechamentos de Caixa
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.setTextColor(51, 65, 85);
         doc.text(
-          `Detalhamento de Fechamentos de Caixa no Período (${fechamentosFiltrados.length} registros)`,
+          `Fechamentos (${fechamentosFiltrados.length})`,
           14,
           currentY
         );
@@ -1147,7 +1085,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
         doc.setTextColor(15, 23, 42);
-        doc.text('2. AUDITORIA DE AFERIÇÕES METROLÓGICAS — IMPACTO EM 1.000 L (COLEÇÃO \'AFERICOES\')', 14, currentY);
+        doc.text('Aferições', 14, currentY);
         currentY += 4;
 
         // Resumo Executivo de Aferições
@@ -1178,136 +1116,6 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
           theme: 'grid',
           headStyles: { fillColor: [5, 150, 105], textColor: 255, fontSize: 7.5, fontStyle: 'bold' },
           bodyStyles: { fontSize: 8, fontStyle: 'bold', textColor: [15, 23, 42] },
-          margin: { left: 14, right: 14 },
-        });
-
-        currentY = (doc as any).lastAutoTable.finalY + 6;
-
-        // 2.1 TABELA POR TIPO DE COMBUSTÍVEL COM VALOR TOTAL E IMPACTO EM 1.000 L
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(51, 65, 85);
-        doc.text('2.1. Valor Total e Impacto por Tipo de Combustível em 1.000 L de Abastecimento', 14, currentY);
-        currentY += 3;
-
-        autoTable(doc, {
-          startY: currentY,
-          head: [
-            [
-              'Combustível / Produto',
-              'Bicos Aferidos',
-              'Testes',
-              'Volume (L)',
-              'Preço Médio',
-              'Valor Total Aferição',
-              'Desvio Médio (20L)',
-              'Impacto Litros / 1.000 L',
-              'Impacto R$ / 1.000 L',
-              'Status Inmetro',
-            ],
-          ],
-          body:
-            balancoConsolidado.resumoPorCombustivel.length > 0
-              ? balancoConsolidado.resumoPorCombustivel.map((c) => [
-                  c.produto,
-                  `Bico(s): ${c.bicosNumeros.map((n) => String(n).padStart(2, '0')).join(', ')}`,
-                  String(c.qtdTestes),
-                  `${c.volumeAferidoTotal.toFixed(3)} L`,
-                  formatarMoeda(c.precoMedioLitro),
-                  formatarMoeda(c.valorTotalAfericao),
-                  `${c.desvioMedioMl > 0 ? '+' : ''}${c.desvioMedioMl} ml`,
-                  `${c.impactoLitrosPor1000L > 0 ? '+' : ''}${c.impactoLitrosPor1000L.toFixed(2)} L (${c.impactoLitrosPor1000L > 0 ? 'Sobra +' : c.impactoLitrosPor1000L < 0 ? 'Déficit -' : 'Exato'})`,
-                  `${c.impactoFinanceiroPor1000L > 0 ? '+' : ''}${formatarMoeda(c.impactoFinanceiroPor1000L)} / 1.000L`,
-                  `${c.conformes} de ${c.qtdTestes} (${c.taxaConformidade}%)`,
-                ])
-              : [['Nenhum teste de combustível', '—', '0', '0.000 L', 'R$ 0,00', 'R$ 0,00', '0 ml', '0.00 L', 'R$ 0,00', '—']],
-          foot:
-            balancoConsolidado.resumoPorCombustivel.length > 0
-              ? [
-                  [
-                    'TOTAL CONSOLIDADO',
-                    `${new Set(afericoesFiltradas.map((a) => a.bicoNumero || a.bicoId)).size} bicos`,
-                    String(balancoConsolidado.totalAfericoes),
-                    `${balancoConsolidado.volumeTotalAferido.toFixed(3)} L`,
-                    '—',
-                    formatarMoeda(balancoConsolidado.valorTotalAfericoesGeral),
-                    `${balancoConsolidado.desvioMedioMl > 0 ? '+' : ''}${balancoConsolidado.desvioMedioMl} ml`,
-                    `${balancoConsolidado.impactoMedioGeralLitros1000L > 0 ? '+' : ''}${balancoConsolidado.impactoMedioGeralLitros1000L.toFixed(2)} L`,
-                    `${balancoConsolidado.impactoMedioGeralFinanceiro1000L > 0 ? '+' : ''}${formatarMoeda(balancoConsolidado.impactoMedioGeralFinanceiro1000L)} / 1.000L`,
-                    `${balancoConsolidado.taxaConformidade}% conf.`,
-                  ],
-                ]
-              : undefined,
-          theme: 'grid',
-          headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7, fontStyle: 'bold' },
-          bodyStyles: { fontSize: 7 },
-          footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontSize: 7, fontStyle: 'bold' },
-          margin: { left: 14, right: 14 },
-        });
-
-        currentY = (doc as any).lastAutoTable.finalY + 6;
-
-        // 2.2 TABELA CONSOLIDADA DE INFORMAÇÕES DE BICOS AFERIDOS
-        if (currentY > 200) {
-          doc.addPage();
-          currentY = 20;
-        }
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(51, 65, 85);
-        doc.text('2.2. Informações de Bicos Aferidos & Valor Total por Bico', 14, currentY);
-        currentY += 3;
-
-        autoTable(doc, {
-          startY: currentY,
-          head: [
-            [
-              'Bico / Bomba',
-              'Combustível',
-              'Testes',
-              'Vol. Total (L)',
-              'Preço (R$/L)',
-              'Valor Total (R$)',
-              'Desvio Médio',
-              'Impacto 1.000 L',
-              'Status',
-            ],
-          ],
-          body:
-            balancoConsolidado.resumoPorBico.length > 0
-              ? balancoConsolidado.resumoPorBico.map((b) => [
-                  `Bico ${String(b.bicoNumero).padStart(2, '0')}\n${b.bombaNome}`,
-                  b.produto,
-                  String(b.qtdTestes),
-                  `${b.volumeAferidoTotal.toFixed(3)} L`,
-                  formatarMoeda(b.precoLitro),
-                  formatarMoeda(b.valorTotalAfericao),
-                  `${b.desvioMedioMl > 0 ? '+' : ''}${b.desvioMedioMl} ml`,
-                  `${b.impactoLitrosPor1000L > 0 ? '+' : ''}${b.impactoLitrosPor1000L.toFixed(2)} L\n(${b.impactoFinanceiroPor1000L > 0 ? '+' : ''}${formatarMoeda(b.impactoFinanceiroPor1000L)})`,
-                  b.statusGeral,
-                ])
-              : [['—', '—', '0', '0.000 L', 'R$ 0,00', 'R$ 0,00', '0 ml', '0.00 L', '—']],
-          foot:
-            balancoConsolidado.resumoPorBico.length > 0
-              ? [
-                  [
-                    'TOTAL',
-                    '—',
-                    String(balancoConsolidado.totalAfericoes),
-                    `${balancoConsolidado.volumeTotalAferido.toFixed(3)} L`,
-                    '—',
-                    formatarMoeda(balancoConsolidado.valorTotalAfericoesGeral),
-                    `${balancoConsolidado.desvioMedioMl > 0 ? '+' : ''}${balancoConsolidado.desvioMedioMl} ml`,
-                    `${balancoConsolidado.impactoMedioGeralLitros1000L > 0 ? '+' : ''}${balancoConsolidado.impactoMedioGeralLitros1000L.toFixed(2)} L`,
-                    `${balancoConsolidado.afericoesConformes} conf.`,
-                  ],
-                ]
-              : undefined,
-          theme: 'grid',
-          headStyles: { fillColor: [51, 65, 85], textColor: 255, fontSize: 6.5, fontStyle: 'bold' },
-          bodyStyles: { fontSize: 6.5 },
-          footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontSize: 6.5, fontStyle: 'bold' },
           margin: { left: 14, right: 14 },
         });
 
@@ -1601,7 +1409,7 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
       }
 
       // 4. SEÇÃO DE AUDITORIA & REGISTROS DE SEGURANÇA
-      if (relatorioAlvo === 'BALANCO_CONSOLIDADO' || relatorioAlvo === 'AUDITORIA') {
+      if (relatorioAlvo === 'AUDITORIA') {
         if (currentY > 215) {
           doc.addPage();
           currentY = 20;
@@ -1811,24 +1619,6 @@ export const RelatoriosView: React.FC<RelatoriosProps> = ({
         });
         currentY = (doc as any).lastAutoTable.finalY + 10;
       }
-
-      // Bloco de Assinaturas e Conferência no final do documento
-      if (currentY > doc.internal.pageSize.getHeight() - 35) {
-        doc.addPage();
-        currentY = 30;
-      } else {
-        currentY += 12;
-      }
-
-      doc.setDrawColor(148, 163, 184);
-      doc.line(20, currentY, 95, currentY);
-      doc.line(pageWidth - 95, currentY, pageWidth - 20, currentY);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(71, 85, 105);
-      doc.text('Responsável Operacional / Conferência de Caixa', 25, currentY + 5);
-      doc.text('Gerência / Auditoria Administrativa', pageWidth - 88, currentY + 5);
 
       // Numeração de páginas no rodapé
       const totalPages = doc.getNumberOfPages();

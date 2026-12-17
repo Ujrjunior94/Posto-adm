@@ -71,11 +71,7 @@ const adicionarCabecalhoDocumento = (
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(203, 213, 225); // slate-300
-  doc.text(
-    `CNPJ: ${dadosPosto.cnpj || '12.345.678/0001-90'}   |   IE: ${dadosPosto.inscricaoEstadual || 'ISENTO'}   |   ${dadosPosto.cidadeUf || 'Brasil'}`,
-    14,
-    18
-  );
+  if (dadosPosto.cidadeUf) doc.text(dadosPosto.cidadeUf, 14, 18);
 
   // Box com o Título do Relatório
   doc.setTextColor(15, 23, 42);
@@ -108,7 +104,7 @@ const adicionarRodapeDocumento = (doc: jsPDF, paginaAtual: number, totalPaginas:
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(148, 163, 184); // slate-400
-  doc.text('MEU POSTO 2.0 — Sistema Operacional para Postos de Combustíveis (Conformidade ANP/Portaria 26)', 14, pageHeight - 7);
+  doc.text('MEU POSTO 2.0', 14, pageHeight - 7);
   doc.text(`Emissão: ${dataHoraEmissao} | Pág. ${paginaAtual} de ${totalPaginas}`, pageWidth - 14, pageHeight - 7, { align: 'right' });
 };
 
@@ -173,16 +169,16 @@ export const exportarLmcDiarioPDF = (
   autoTable(doc, {
     startY: currentY,
     theme: 'grid',
-    head: [['Item', 'Descrição da Operação', 'Volume (Litros)', 'Observação / Regulamentação']],
+    head: [['Item', 'Descrição', 'Volume (Litros)']],
     body: [
-      ['(1)', 'Estoque de Abertura (00:00h)', formatarLitros(registro.estoqueAbertura), 'Medição anterior ou livro anterior'],
-      ['(2)', '(+) Recebimentos / Entradas por NF', formatarLitros(registro.entradas), registro.notasFiscais?.map(n => `NF: ${n.numeroNF}`).join(', ') || 'Sem descargas no dia'],
-      ['(3)', '(-) Vendas Apuradas pelos Bicos', formatarLitros(registro.vendas), 'Total apurado no fechamento de bicos'],
-      ['(4)', '(-) Aferições de Bicos (Volume Retornado)', formatarLitros(registro.afericoes), 'Retornadas ao tanque após teste'],
-      ['(5)', '(=) Estoque Escritural / Teórico (1+2-3)', formatarLitros(registro.estoqueEscritural), 'Saldo calculado sem desvios'],
-      ['(6)', 'Estoque Físico Medido na Régua', formatarLitros(registro.estoqueFisico), `Altura: ${registro.medicaoReguaCm ? `${registro.medicaoReguaCm} cm` : 'Leitura de régua'}`],
-      ['(7)', 'Variação / Diferença Física (6 - 5)', `${registro.variacaoLitros > 0 ? '+' : ''}${formatarLitros(registro.variacaoLitros)} (${registro.variacaoPercentual.toFixed(2)}%)`, registro.variacaoLitros < 0 ? 'Perda Operacional' : registro.variacaoLitros > 0 ? 'Sobra Operacional' : 'Sem variação'],
-      ['(8)', 'Limite Máximo de Tolerância ANP (±0,6%)', `± ${formatarLitros(registro.toleranciaANPMaxLitros)}`, 'Resolução ANP (Portaria DNC 26/92)'],
+      ['(1)', 'Estoque de abertura', formatarLitros(registro.estoqueAbertura)],
+      ['(2)', '(+) Entradas (NF)', formatarLitros(registro.entradas)],
+      ['(3)', '(-) Vendas pelos bicos', formatarLitros(registro.vendas)],
+      ['(4)', '(-) Aferições retornadas', formatarLitros(registro.afericoes)],
+      ['(5)', '(=) Estoque escritural (1+2-3)', formatarLitros(registro.estoqueEscritural)],
+      ['(6)', 'Estoque físico (régua)', formatarLitros(registro.estoqueFisico)],
+      ['(7)', 'Diferença (6 - 5)', `${registro.variacaoLitros > 0 ? '+' : ''}${formatarLitros(registro.variacaoLitros)} (${registro.variacaoPercentual.toFixed(2)}%)`],
+      ['(8)', 'Tolerância ANP (±0,6%)', `± ${formatarLitros(registro.toleranciaANPMaxLitros)}`],
     ],
     headStyles: {
       fillColor: [15, 23, 42],
@@ -198,9 +194,8 @@ export const exportarLmcDiarioPDF = (
     },
     columnStyles: {
       0: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 70, fontStyle: 'bold' },
-      2: { cellWidth: 42, halign: 'right', fontStyle: 'bold' },
-      3: { cellWidth: 'auto' },
+      1: { cellWidth: 110, fontStyle: 'bold' },
+      2: { halign: 'right', fontStyle: 'bold' },
     },
     didParseCell: (data) => {
       if (data.row.index === 6) {
@@ -225,70 +220,30 @@ export const exportarLmcDiarioPDF = (
     autoTable(doc, {
       startY: finalY + 2,
       theme: 'grid',
-      head: [['Número NF', 'Série', 'Distribuidora', 'Volume da NF (L)']],
+      head: [['Número NF', 'Distribuidora', 'Volume (L)']],
       body: registro.notasFiscais.map((nf) => [
         nf.numeroNF || '-',
-        nf.serie || '1',
         nf.distribuidora || 'Distribuidora Autorizada',
         formatarLitros(nf.volumeLitros),
       ]),
       headStyles: { fillColor: [51, 65, 85], fontSize: 8 },
       styles: { fontSize: 8, cellPadding: 2 },
-      columnStyles: { 3: { halign: 'right', fontStyle: 'bold' } },
+      columnStyles: { 2: { halign: 'right', fontStyle: 'bold' } },
     });
   }
 
-  // Campo de Observações e Termo de Responsabilidade
   const obsY = ((doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY : finalY) + 8;
-
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(14, obsY, pageWidth - 28, 22, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text('OBSERVAÇÕES LEGAIS & REGULAMENTARES:', 18, obsY + 5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    registro.observacoes ||
-      'Declaro que as medições físicas de régua e os registros de encerrantes dos bicos foram conferidos conforme as normas vigentes da Agência Nacional do Petróleo, Gás Natural e Biocombustíveis (ANP) e Portaria DNC 26/92.',
-    18,
-    obsY + 10,
-    { maxWidth: pageWidth - 36 }
-  );
-
-  // Linhas de Assinatura
-  const signY = obsY + 36;
-  const colWidth = (pageWidth - 36) / 2;
-
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.5);
-
-  // Assinatura 1: Responsável do Posto
-  doc.line(14, signY, 14 + colWidth, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
-  doc.text(registro.responsavelNome || dadosPosto.responsavelTecnico || 'Responsável Operacional do Posto', 14 + colWidth / 2, signY + 4, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Gerente / Encarregado da Pista', 14 + colWidth / 2, signY + 8, { align: 'center' });
-
-  // Assinatura 2: Fiscal / Auditor
-  doc.line(pageWidth - 14 - colWidth, signY, pageWidth - 14, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Fiscalização / Auditoria ANP', pageWidth - 14 - colWidth / 2, signY + 4, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Visto de Inspeção e Conformidade', pageWidth - 14 - colWidth / 2, signY + 8, { align: 'center' });
+  if (registro.observacoes) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
+    doc.text('OBSERVAÇÕES:', 14, obsY);
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42);
+    doc.text(registro.observacoes, 14, obsY + 4, { maxWidth: pageWidth - 28 });
+  }
+  const signY = obsY + (registro.observacoes ? 18 : 8);
+  doc.setDrawColor(148, 163, 184); doc.setLineWidth(0.5);
+  doc.line(14, signY, 94, signY);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(30, 41, 59);
+  doc.text(registro.responsavelNome || dadosPosto.responsavelTecnico || 'Responsável do posto', 14, signY + 4);
 
   adicionarRodapeDocumento(doc, 1, 1);
 
@@ -320,35 +275,6 @@ export const exportarLmcPeriodoPDF = (
   );
 
   let currentY = 48;
-
-  // Grid de Métricas do Período
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, currentY, pageWidth - 28, 16, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text('ESTOQUE INICIAL:', 18, currentY + 5);
-  doc.text('TOTAL ENTRADAS:', 65, currentY + 5);
-  doc.text('TOTAL VENDAS:', 115, currentY + 5);
-  doc.text('ESTOQUE ESCRITURAL:', 165, currentY + 5);
-  doc.text('ESTOQUE FÍSICO FINAL:', 215, currentY + 5);
-  doc.text('VARIAÇÃO ACUMULADA:', 255, currentY + 5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  doc.text(formatarLitros(resumo.estoqueInicial), 18, currentY + 11.5);
-  doc.text(formatarLitros(resumo.totalEntradas), 65, currentY + 11.5);
-  doc.text(formatarLitros(resumo.totalVendas), 115, currentY + 11.5);
-  doc.text(formatarLitros(resumo.estoqueEscrituralFinal), 165, currentY + 11.5);
-  doc.text(formatarLitros(resumo.estoqueFisicoFinal), 215, currentY + 11.5);
-
-  doc.setTextColor(resumo.statusANP === 'CONFORME' ? 22 : 185, resumo.statusANP === 'CONFORME' ? 101 : 28, resumo.statusANP === 'CONFORME' ? 52 : 28);
-  doc.text(`${resumo.perdaSobraAcumulada > 0 ? '+' : ''}${formatarLitros(resumo.perdaSobraAcumulada)} (${resumo.percentualVariacao.toFixed(2)}%)`, 255, currentY + 11.5);
-
-  currentY += 20;
 
   // Tabela Diária Detalhada do Período
   autoTable(doc, {
@@ -458,31 +384,9 @@ export const exportarFechamentoCaixaPDF = (
   );
 
   let currentY = 48;
-
-  // Box Resumo do Caixa e Responsável
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, currentY, pageWidth - 28, 16, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text('OPERADOR RESPONSÁVEL:', 18, currentY + 5);
-  doc.text('TURNO:', 85, currentY + 5);
-  doc.text('CONFERIDO POR:', 130, currentY + 5);
-  doc.text('STATUS:', 170, currentY + 5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(fechamento.funcionarioNome || 'Operador de Pista', 18, currentY + 11);
-  doc.text(fechamento.turno, 85, currentY + 11);
-  doc.text(fechamento.conferidoPor || 'Fiscal de Pátio', 130, currentY + 11);
-
-  doc.setFont('helvetica', 'bold');
-  doc.text(fechamento.status || 'CONFERIDO', 170, currentY + 11);
-
-  currentY += 21;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(51, 65, 85);
+  doc.text(`Operador: ${fechamento.funcionarioNome || '-'}  |  Conferido por: ${fechamento.conferidoPor || '-'}`, 14, currentY);
+  currentY += 6;
 
   // Tabela de Encerrantes e Vendas por Bico (se existirem)
   if (fechamento.encerrantesBicos && fechamento.encerrantesBicos.length > 0) {
@@ -490,47 +394,34 @@ export const exportarFechamentoCaixaPDF = (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
-    doc.text('Detalhamento de Encerrantes e Vendas por Bico:', 14, currentY);
+    doc.text('Vendas por bico', 14, currentY);
 
     autoTable(doc, {
       startY: currentY + 2,
       theme: 'grid',
-      head: [['Bico / Bomba', 'Produto / Combustível', 'Encerr. Inicial', 'Encerr. Final', 'Aferição (L)', 'Litros Líquidos', 'Preço (R$)', 'Total (R$)']],
+      head: [['Bico', 'Combustível', 'Inicial', 'Final', 'Litros', 'Total (R$)']],
       body: encerrantesOrdenados.map((b) => [
-        `Bico ${String(b.numeroBico).padStart(2, '0')} (${b.bomba || 'Bomba'})`,
+        `Bico ${String(b.numeroBico).padStart(2, '0')}`,
         b.produto,
         b.encerranteInicial.toFixed(2),
         b.encerranteFinal.toFixed(2),
-        (b.afericaoLitros || 0).toFixed(2),
         b.litrosVendidos.toFixed(2),
-        `R$ ${b.precoLitro.toFixed(2)}`,
         formatarMoeda(b.valorTotal),
       ]),
       foot: [
         [
-          'TOTAL GERAL BICOS',
-          '',
+          'TOTAL',
           '',
           '',
           '',
           formatarLitros(fechamento.totalLitrosBicos || encerrantesOrdenados.reduce((s, x) => s + x.litrosVendidos, 0)),
-          '',
           formatarMoeda(fechamento.totalVendasBicos || encerrantesOrdenados.reduce((s, x) => s + x.valorTotal, 0)),
         ],
       ],
       headStyles: { fillColor: [15, 23, 42], fontSize: 7.5, fontStyle: 'bold', halign: 'center' },
       footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8, halign: 'right' },
       styles: { fontSize: 7.5, cellPadding: 2 },
-      columnStyles: {
-        0: { cellWidth: 26 },
-        1: { cellWidth: 32 },
-        2: { halign: 'right' },
-        3: { halign: 'right' },
-        4: { halign: 'right' },
-        5: { halign: 'right', fontStyle: 'bold' },
-        6: { halign: 'right' },
-        7: { halign: 'right', fontStyle: 'bold' },
-      },
+      columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 42 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' }, 5: { halign: 'right', fontStyle: 'bold' } },
     });
 
     currentY = (doc as any).lastAutoTable.finalY + 8;
@@ -540,26 +431,26 @@ export const exportarFechamentoCaixaPDF = (
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Demonstrativo Financeiro e Apuração de Caixa:', 14, currentY);
+  doc.text('Recolhimento', 14, currentY);
 
   const rec = fechamento.recolhimento;
   const formasPagamento = [
-    ['Dinheiro em Espécie / Moeda', formatarMoeda(rec?.nota || 0)],
-    ['Cartões (Débito e Crédito TEF/POS)', formatarMoeda(rec?.cartao || 0)],
-    ['PIX Recebido (QR Code / Chave)', formatarMoeda((rec?.pix || 0) + (rec?.pixCnpj || 0))],
-    ['Vendas Faturadas / Prazo / Boletos', formatarMoeda(rec?.deposito || 0)],
-    ['Despesas e Sangrias de Pista', `- ${formatarMoeda(rec?.despesa || 0)} ${rec?.despesaDescricao ? `(${rec.despesaDescricao})` : ''}`],
-    ['Outros Recebimentos / Vales', formatarMoeda(rec?.outros || 0)],
+    ['Dinheiro', formatarMoeda(rec?.nota || 0)],
+    ['Cartões', formatarMoeda(rec?.cartao || 0)],
+    ['PIX', formatarMoeda((rec?.pix || 0) + (rec?.pixCnpj || 0))],
+    ['A prazo / depósito', formatarMoeda(rec?.deposito || 0)],
+    ['Despesas', `- ${formatarMoeda(rec?.despesa || 0)} ${rec?.despesaDescricao ? `(${rec.despesaDescricao})` : ''}`],
+    ['Outros', formatarMoeda(rec?.outros || 0)],
   ];
 
   autoTable(doc, {
     startY: currentY + 2,
     theme: 'grid',
     head: [['Forma de Pagamento / Movimentação', 'Valor Apurado (R$)']],
-    body: formasPagamento,
+    body: formasPagamento.filter((_, i) => [rec?.nota, rec?.cartao, (rec?.pix || 0) + (rec?.pixCnpj || 0), rec?.deposito, rec?.despesa, rec?.outros][i]),
     foot: [
-      ['TOTAL CONFERIDO / RECOLHIDO (FÍSICO)', formatarMoeda(fechamento.totalConferido)],
-      ['TOTAL SISTEMA / INFORMADO (TEÓRICO)', formatarMoeda(fechamento.totalInformado)],
+      ['Total recolhido', formatarMoeda(fechamento.totalConferido)],
+      ['Total do sistema', formatarMoeda(fechamento.totalInformado)],
       [
         `DIFERENÇA APURADA (${fechamento.tipoDiferenca === 'SOBRA' ? 'SOBRA DE CAIXA' : fechamento.tipoDiferenca === 'FALTA' ? 'FALTA DE CAIXA' : 'SEM DIFERENÇA'})`,
         `${fechamento.diferenca > 0 ? '+' : ''}${formatarMoeda(fechamento.diferenca)}`,
@@ -597,33 +488,6 @@ export const exportarFechamentoCaixaPDF = (
     doc.text(fechamento.observacao, 14, nextY + 4, { maxWidth: pageWidth - 28 });
   }
 
-  // Assinaturas de Conferência
-  const signY = (fechamento.observacao ? nextY + 16 : nextY) + 16;
-  const colWidth = (pageWidth - 36) / 2;
-
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.5);
-
-  doc.line(14, signY, 14 + colWidth, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
-  doc.text(fechamento.funcionarioNome || 'Operador de Caixa', 14 + colWidth / 2, signY + 4, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Assinatura do Operador de Caixa', 14 + colWidth / 2, signY + 8, { align: 'center' });
-
-  doc.line(pageWidth - 14 - colWidth, signY, pageWidth - 14, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
-  doc.text(fechamento.conferidoPor || 'Supervisor / Gerente', pageWidth - 14 - colWidth / 2, signY + 4, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Visto de Conferência e Auditoria', pageWidth - 14 - colWidth / 2, signY + 8, { align: 'center' });
-
   adicionarRodapeDocumento(doc, 1, 1);
 
   doc.save(`Fechamento_${fechamento.data}_${fechamento.turno.replace(/\s+/g, '_')}.pdf`);
@@ -646,7 +510,7 @@ export const exportarRateioTurnoPDF = (
 
   adicionarCabecalhoDocumento(
     doc,
-    'DEMONSTRATIVO DE RATEIO DE SOBRAS E FALTAS POR TURNO',
+    'RATEIO DE SOBRA / FALTA',
     `Data: ${formatarDataBR(rateio.data)} | Turno: ${rateio.turno} | Status: ${rateio.status}`,
     dadosPosto
   );
@@ -680,38 +544,28 @@ export const exportarRateioTurnoPDF = (
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Distribuição do Rateio entre os Colaboradores do Turno:', 14, currentY);
+  doc.text('Rateio por colaborador', 14, currentY);
 
   autoTable(doc, {
     startY: currentY + 2,
     theme: 'grid',
-    head: [['Colaborador Escalado', 'Cargo', 'Presença no Turno', 'Valor Rateado (R$)', 'Status / Pagamento']],
+    head: [['Colaborador', 'Presença', 'Valor (R$)']],
     body: rateio.integrantes.map((i) => [
       i.funcionarioNome,
-      i.cargo || 'Frentista',
       i.presente ? 'PRESENTE NO TURNO' : `AUSENTE ("X Faltou" - ${i.motivoAusencia || 'Falta'})`,
       i.presente ? formatarMoeda(i.valorIndividual) : 'R$ 0,00 (Isento)',
-      i.presente ? (i.pago ? 'QUITADO' : 'PENDENTE DE DESCONTO') : 'NÃO PARTICIPA',
     ]),
     foot: [
       [
-        'TOTAL GERAL RATEADO',
-        '',
+        'TOTAL',
         `${rateio.totalIntegrantesPresentes} presentes / ${rateio.totalIntegrantesAusentes} ausentes`,
         formatarMoeda(rateio.valorTotalDiferenca),
-        rateio.status,
       ],
     ],
     headStyles: { fillColor: [15, 23, 42], fontSize: 8, fontStyle: 'bold', halign: 'center' },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8.5 },
     styles: { fontSize: 8, cellPadding: 2.5 },
-    columnStyles: {
-      0: { cellWidth: 55, fontStyle: 'bold' },
-      1: { cellWidth: 35 },
-      2: { cellWidth: 45, halign: 'center' },
-      3: { halign: 'right', fontStyle: 'bold' },
-      4: { halign: 'center' },
-    },
+    columnStyles: { 0: { cellWidth: 80, fontStyle: 'bold' }, 1: { cellWidth: 55, halign: 'center' }, 2: { halign: 'right', fontStyle: 'bold' } },
     didParseCell: (data) => {
       if (data.row.section === 'body') {
         const item = rateio.integrantes[data.row.index];
@@ -794,7 +648,7 @@ export const exportarRelatorioFechamentosPDF = (
 
   adicionarCabecalhoDocumento(
     doc,
-    'RELATÓRIO CONSOLIDADO DE FECHAMENTOS DE CAIXA',
+    'FECHAMENTOS DE CAIXA',
     `Período: ${periodo} | Total de Fechamentos Emitidos: ${fechamentos.length}`,
     dadosPosto
   );
@@ -806,42 +660,29 @@ export const exportarRelatorioFechamentosPDF = (
   autoTable(doc, {
     startY: 48,
     theme: 'grid',
-    head: [['Data', 'Turno', 'Operador', 'Conferido Por', 'Total Sistema (R$)', 'Total Físico (R$)', 'Diferença (R$)', 'Status']],
+    head: [['Data', 'Turno', 'Operador', 'Sistema (R$)', 'Recolhido (R$)', 'Diferença (R$)']],
     body: fechamentos.map((f) => [
       formatarDataBR(f.data),
       f.turno,
       f.funcionarioNome || 'Operador',
-      f.conferidoPor || 'Fiscal',
       formatarMoeda(f.totalInformado),
       formatarMoeda(f.totalConferido),
       `${f.diferenca > 0 ? '+' : ''}${formatarMoeda(f.diferenca)}`,
-      f.status,
     ]),
     foot: [
       [
-        'TOTAL GERAL CONSOLIDADO',
-        '',
+        'TOTAL',
         '',
         '',
         formatarMoeda(totalInformado),
         formatarMoeda(totalConferido),
         `${totalDiferenca > 0 ? '+' : ''}${formatarMoeda(totalDiferenca)}`,
-        '',
       ],
     ],
     headStyles: { fillColor: [15, 23, 42], fontSize: 8, fontStyle: 'bold', halign: 'center' },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8 },
     styles: { fontSize: 7.5, cellPadding: 2 },
-    columnStyles: {
-      0: { cellWidth: 22, halign: 'center' },
-      1: { cellWidth: 35 },
-      2: { cellWidth: 40 },
-      3: { cellWidth: 35 },
-      4: { halign: 'right' },
-      5: { halign: 'right' },
-      6: { halign: 'right', fontStyle: 'bold' },
-      7: { halign: 'center' },
-    },
+    columnStyles: { 0: { cellWidth: 24, halign: 'center' }, 1: { cellWidth: 42 }, 2: { cellWidth: 52 }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } },
   });
 
   const totalPaginas = (doc as any).internal.getNumberOfPages();
@@ -964,7 +805,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(100, 116, 139);
-    doc.text('📱 Relatório Mobile · MEU POSTO 2.0', MARGIN, PAGE_HEIGHT - 5);
+    doc.text('MEU POSTO 2.0', MARGIN, PAGE_HEIGHT - 5);
     doc.text(`Pág. ${pagAtual} de ${totalPags}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 5, { align: 'right' });
   };
 
@@ -989,7 +830,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFontSize(6.5);
     doc.setTextColor(203, 213, 225);
     doc.text(
-      `CNPJ: ${dadosPosto.cnpj || '12.345.678/0001-90'} · ${dadosPosto.cidadeUf || 'Brasil'}`,
+      dadosPosto.cidadeUf || '',
       MARGIN + 4,
       curY + 11.5
     );
@@ -998,7 +839,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(255, 255, 255);
-    doc.text(params.titulo || 'RESUMO EXECUTIVO OPERACIONAL', MARGIN + 4, curY + 17);
+    doc.text(params.titulo || 'RELATÓRIO', MARGIN + 4, curY + 17);
 
     // Período e Data de Emissão
     doc.setFont('helvetica', 'normal');
@@ -1082,7 +923,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
-    doc.text('INDICADORES DO PERÍODO', MARGIN, curY + 2);
+    doc.text('RESUMO', MARGIN, curY + 2);
     curY += 4.5;
 
     for (let i = 0; i < kpiCards.length; i += 2) {
@@ -1156,7 +997,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(15, 23, 42);
-      doc.text('RESUMO DE FORMAS DE PAGAMENTO', MARGIN, curY + 2);
+      doc.text('PAGAMENTOS', MARGIN, curY + 2);
       curY += 4.5;
 
       const boxH = 22;
@@ -1205,11 +1046,11 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(`FECHAMENTOS DE CAIXA (${params.fechamentos.length})`, MARGIN, curY + 2);
+    doc.text(`FECHAMENTOS (${params.fechamentos.length})`, MARGIN, curY + 2);
     curY += 4.5;
 
     params.fechamentos.forEach((f) => {
-      const cardHeight = 22;
+      const cardHeight = 14;
       verificarEspaco(cardHeight + 2, 'FECHAMENTOS DE CAIXA');
 
       // Fundo do card com borda sutil
@@ -1250,23 +1091,6 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
       const rotuloDif = dif === 0 ? 'DIF: R$ 0,00' : `${dif > 0 ? 'SOBRA: +' : 'FALTA: '}${formatarMoeda(dif)}`;
       doc.text(rotuloDif, PAGE_WIDTH - MARGIN - 3, curY + 10, { align: 'right' });
 
-      // Linha 3: Meios de Pagamento (compacto)
-      if (f.pagamentos) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(5.5);
-        doc.setTextColor(148, 163, 184);
-        const pgtosTexto = `Dinheiro: ${formatarMoeda(f.pagamentos.dinheiro || 0)}  |  Cartões: ${formatarMoeda(
-          (f.pagamentos.cartaoCredito || 0) + (f.pagamentos.cartaoDebito || 0)
-        )}  |  PIX: ${formatarMoeda(f.pagamentos.pix || 0)}`;
-        doc.text(pgtosTexto, MARGIN + 4.5, curY + 15);
-      }
-
-      // Linha 4: Visto do conferente
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(5.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Conferência: ${f.conferidoPor || 'Fiscal de Pista'} · Status: ${f.status || 'CONCLUIDO'}`, MARGIN + 4.5, curY + 19);
-
       curY += cardHeight + 2.5;
     });
 
@@ -1280,7 +1104,7 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
-    doc.text('MOVIMENTAÇÃO POR COMBUSTÍVEL (5 COLUNAS)', MARGIN, curY + 2);
+    doc.text('POR COMBUSTÍVEL', MARGIN, curY + 2);
     curY += 4;
 
     const totalLitros = params.combustiveis.reduce((s, c) => s + (c.volumeLitros || 0), 0);
@@ -1454,30 +1278,6 @@ export const gerarRelatorioMobilePDF = (params: RelatorioMobileParams): void => 
     curY += 2;
   }
 
-  // 8. BLOCO DE ASSINATURA E VISTO OPERACIONAL
-  verificarEspaco(22, 'VISTO OPERACIONAL');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(15, 23, 42);
-  doc.text('CONFERÊNCIA & VALIDAÇÃO OPERACIONAL', MARGIN, curY + 2);
-  curY += 5;
-
-  const signW = (CONTENT_WIDTH - 4) / 2;
-  // Linha 1: Fiscal
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.3);
-  doc.line(MARGIN, curY + 8, MARGIN + signW, curY + 8);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Fiscal de Pista / Turno', MARGIN, curY + 11.5);
-
-  // Linha 2: Gerente
-  doc.line(MARGIN + signW + 4, curY + 8, PAGE_WIDTH - MARGIN, curY + 8);
-  doc.text('Gerência / Responsável', MARGIN + signW + 4, curY + 11.5);
-
-  curY += 15;
-
   // Numeração de páginas final em todos os sheets gerados
   const totalPaginas = (doc as any).internal.getNumberOfPages();
   for (let p = 1; p <= totalPaginas; p++) {
@@ -1552,12 +1352,12 @@ export const exportarRelatorioCombustivel5ColunasPDF = ({
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(203, 213, 225);
-    doc.text(`CNPJ: ${dadosPosto.cnpj || '12.345.678/0001-90'} · ${dadosPosto.cidadeUf || 'Brasil'}`, MARGIN + 4, MARGIN + 11.5);
+    doc.text(dadosPosto.cidadeUf || '', MARGIN + 4, MARGIN + 11.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(255, 255, 255);
-    doc.text('RELATÓRIO SIMPLIFICADO POR COMBUSTÍVEL', MARGIN + 4, MARGIN + 17);
+    doc.text('POR COMBUSTÍVEL', MARGIN + 4, MARGIN + 17);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6);
@@ -1579,59 +1379,6 @@ export const exportarRelatorioCombustivel5ColunasPDF = ({
   const totalValor = dados.reduce((s, c) => s + (c.valorTotal || 0), 0);
   const precoMedioPond = totalLitros > 0 ? totalValor / totalLitros : 5.89;
   const totalDesvio = dados.reduce((s, c) => s + (c.desvioLitros || 0), 0);
-
-  // Cards de Indicadores Rápidos (KPIs)
-  if (isMobile) {
-    const cardW = (CONTENT_WIDTH - 3) / 2;
-    const cardH = 13;
-
-    const cards = [
-      { label: 'QUANTIDADE TOTAL', val: `${totalLitros.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`, cor: [13, 148, 136] },
-      { label: 'VALOR TOTAL (R$)', val: formatarMoeda(totalValor), cor: [15, 23, 42] },
-      { label: 'VALOR UNITÁRIO MÉDIO', val: `R$ ${precoMedioPond.toFixed(2)} / L`, cor: [37, 99, 235] },
-      { label: 'DESVIO CONSOLIDADO', val: `${totalDesvio > 0 ? '+' : ''}${totalDesvio.toFixed(2)} L`, cor: totalDesvio < 0 ? [220, 38, 38] : [22, 163, 74] },
-    ];
-
-    for (let i = 0; i < cards.length; i += 2) {
-      const c1 = cards[i];
-      const c2 = cards[i + 1];
-
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(MARGIN, curY, cardW, cardH, 1.5, 1.5, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(c1.label, MARGIN + 2.5, curY + 4);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(c1.cor[0], c1.cor[1], c1.cor[2]);
-      doc.text(c1.val, MARGIN + 2.5, curY + 9.5);
-
-      if (c2) {
-        const x2 = MARGIN + cardW + 3;
-        doc.setFillColor(248, 250, 252);
-        doc.setDrawColor(226, 232, 240);
-        doc.roundedRect(x2, curY, cardW, cardH, 1.5, 1.5, 'FD');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(c2.label, x2 + 2.5, curY + 4);
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(c2.cor[0], c2.cor[1], c2.cor[2]);
-        doc.text(c2.val, x2 + 2.5, curY + 9.5);
-      }
-
-      curY += cardH + 2.5;
-    }
-    curY += 2;
-  }
 
   // Tabela Exata das 5 Colunas Requisitadas:
   // 1. COMBUSTÍVEL | 2. QUANTIDADE | 3. VALOR UNITÁRIO | 4. VALOR TOTAL | 5. DESVIO
@@ -1708,36 +1455,6 @@ export const exportarRelatorioCombustivel5ColunasPDF = ({
 
   const nextY = (doc as any).lastAutoTable.finalY + (isMobile ? 6 : 14);
 
-  // Bloco de Assinaturas Operacionais
-  const signW = isMobile ? (CONTENT_WIDTH - 4) / 2 : (CONTENT_WIDTH - 20) / 2;
-  const lineY = nextY + (isMobile ? 10 : 16);
-
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.4);
-
-  // Assinatura 1
-  doc.line(MARGIN, lineY, MARGIN + signW, lineY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(isMobile ? 6 : 8);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Responsável Operacional / Pista', MARGIN + signW / 2, lineY + 3.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(isMobile ? 5 : 7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Conferência de Bombas & Encerrantes', MARGIN + signW / 2, lineY + 7, { align: 'center' });
-
-  // Assinatura 2
-  const x2 = PAGE_WIDTH - MARGIN - signW;
-  doc.line(x2, lineY, x2 + signW, lineY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(isMobile ? 6 : 8);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Gerência / Auditoria Financeira', x2 + signW / 2, lineY + 3.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(isMobile ? 5 : 7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Visto de Validação de Fechamento', x2 + signW / 2, lineY + 7, { align: 'center' });
-
   // Rodapé com Paginação
   const totalPaginas = (doc as any).internal.getNumberOfPages();
   for (let p = 1; p <= totalPaginas; p++) {
@@ -1750,7 +1467,7 @@ export const exportarRelatorioCombustivel5ColunasPDF = ({
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6);
       doc.setTextColor(100, 116, 139);
-      doc.text('📱 Relatório Mobile (5 Colunas) · MEU POSTO 2.0', MARGIN, PAGE_HEIGHT - 5);
+      doc.text('MEU POSTO 2.0', MARGIN, PAGE_HEIGHT - 5);
       doc.text(`Pág. ${p} de ${totalPaginas}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 5, { align: 'right' });
     } else {
       adicionarRodapeDocumento(doc, p, totalPaginas);
@@ -1788,7 +1505,7 @@ export const exportarEscalaPlannerPDF = (params: {
   adicionarCabecalhoDocumento(
     doc,
     `ESCALA OPERACIONAL DE PISTA — ${mesLabel.toUpperCase()}`,
-    `Quadro Mensal por Colaborador, Turma e Ala (Gasolina / Diesel) | Total de colaboradores: ${funcionarios.length}`,
+    `Colaboradores: ${funcionarios.length}`,
     dadosPosto
   );
 
@@ -1891,7 +1608,7 @@ export const exportarEscalaPlannerPDF = (params: {
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    'Legenda: 06-18 / 10-22 / 18-06 = Horário de Trabalho | FOL = Folga | FER = Férias | AT = Atestado | GAS = Ala Gasolina | DIE = Ala Diesel | IMP/PAR = Turma Ímpar/Par',
+    'FOL = Folga · FOL* = Folga compensatória · FER = Férias · GAS/DIE = ala · IMP/PAR = turma',
     8,
     Math.min(finalY, 192)
   );

@@ -250,7 +250,7 @@ export function gerarPdfPeriodoBalanco(params: ParamsPdfPeriodoBalanco): void {
     });
     doc.setFontSize(8.5);
     doc.setTextColor(94, 234, 212);
-    doc.text('BALANÇO MENSAL — RELATÓRIO DO PERÍODO', MARGEM + 4, y + 13);
+    doc.text('BALANÇO MENSAL', MARGEM + 4, y + 13);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(203, 213, 225);
@@ -329,22 +329,22 @@ export function gerarPdfPeriodoBalanco(params: ParamsPdfPeriodoBalanco): void {
     y += 5;
 
     linhaValor(
-      'Estoque inicial (balanço)',
+      'Estoque inicial',
       linha.estoqueInicial === null ? 'sem medição' : formatarLitros(linha.estoqueInicial)
     );
-    linhaValor('(+) Compras (entradas do LMC)', formatarLitros(linha.compras));
-    linhaValor('(-) Vendas (fechamentos)', formatarLitros(linha.vendas));
+    linhaValor('(+) Compras', formatarLitros(linha.compras));
+    linhaValor('(-) Vendas', formatarLitros(linha.vendas));
     linhaValor(
       '(=) Estoque esperado',
       linha.estoqueEsperado === null ? '—' : formatarLitros(linha.estoqueEsperado),
       true
     );
     linhaValor(
-      periodo.fechado ? 'Estoque atual (balanço seguinte)' : 'Estoque atual medido',
+      'Estoque atual',
       linha.estoqueAtual === null ? 'sem medição' : formatarLitros(linha.estoqueAtual)
     );
     linhaValor(
-      'Diferença (atual - esperado)',
+      'Diferença',
       linha.diferenca === null
         ? 'sem medição'
         : `${formatarDiferenca(linha.diferenca)}${formatarPercentual(linha.percentualSobreVendas)}`,
@@ -355,38 +355,14 @@ export function gerarPdfPeriodoBalanco(params: ParamsPdfPeriodoBalanco): void {
 
   cabecalhoPrincipal();
 
-  // Regra do intervalo, em linguagem simples
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(71, 85, 105);
-  const regra =
-    `Compras e vendas contam depois de ${formatarDataBR(periodo.inicio)} ` +
-    `até ${formatarDataBR(periodo.fim)}, inclusive. Compras vêm das entradas ` +
-    'lançadas no LMC; vendas vêm dos fechamentos (encerrantes, já líquidos ' +
-    'de aferição). Esperado = inicial + compras - vendas.';
-  const regraLinhas = doc.splitTextToSize(regra, LARGURA_UTIL) as string[];
-  doc.text(regraLinhas, MARGEM, y);
-  y += regraLinhas.length * 3.4 + 4;
-
   resultado.linhas.forEach((linha) => cartaoCombustivel(linha, false));
   cartaoCombustivel(resultado.total, true);
 
   if (resultado.avisos.length > 0) {
-    garantirEspaco(14);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(146, 64, 14);
-    doc.text('AVISOS DE CONFERÊNCIA', MARGEM, y);
-    y += 4.5;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(120, 53, 15);
-    resultado.avisos.forEach((aviso) => {
-      const linhasAviso = doc.splitTextToSize(`• ${aviso}`, LARGURA_UTIL) as string[];
-      garantirEspaco(linhasAviso.length * 3.6 + 2);
-      doc.text(linhasAviso, MARGEM, y);
-      y += linhasAviso.length * 3.6 + 1.5;
-    });
+    garantirEspaco(8);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(146, 64, 14);
+    doc.text(`Confira no app: ${resultado.avisos.length} aviso(s) de conferência neste período.`, MARGEM, y);
+    y += 5;
   }
 
   // Rodapé com paginação em todas as páginas
