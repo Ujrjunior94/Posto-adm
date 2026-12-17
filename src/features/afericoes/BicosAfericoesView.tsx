@@ -145,6 +145,8 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   // Tela independente de aferição: 1) combustível 2) bicos daquele combustível
   const [etapaAfericao, setEtapaAfericao] = useState<1 | 2>(1);
   const [combustivelAfericao, setCombustivelAfericao] = useState('');
+  const [salvandoAfericao, setSalvandoAfericao] = useState(false);
+  const [sucessoAfericao, setSucessoAfericao] = useState('');
   const [isModalBico, setIsModalBico] = useState(false);
   const [bicoEditandoCadastro, setBicoEditandoCadastro] = useState<Bico | null>(null);
   const [bicoParaExcluir, setBicoParaExcluir] = useState<Bico | null>(null);
@@ -612,9 +614,18 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
     });
   }, [bicos, filtroProduto, filtroDesconto, buscaTexto]);
 
-  // Aferições filtradas para a seção de Histórico
+  // Tela principal mostra só as aferições feitas hoje (data local)
+  const hoje = new Date();
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+  const hojeFormatado = hoje.toLocaleDateString('pt-BR');
+  const afericoesDoDia = useMemo(
+    () => afericoes.filter((a) => a.data === hojeIso),
+    [afericoes, hojeIso]
+  );
+
+  // Aferições filtradas para a seção de Histórico (somente as do dia)
   const afericoesHistoricoFiltradas = useMemo(() => {
-    return afericoes.filter((a) => {
+    return afericoesDoDia.filter((a) => {
       if (filtroCombustivelHistorico !== 'TODOS' && a.produto !== filtroCombustivelHistorico) return false;
       const diffMl = Math.round(a.diferenca * 1000);
       const tolMl = Math.round((a.toleranciaConfigurada || 0.1) * 1000);
@@ -634,7 +645,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       }
       return true;
     });
-  }, [afericoes, filtroCombustivelHistorico, filtroStatusHistorico, buscaHistorico, bicos, funcionarios]);
+  }, [afericoesDoDia, filtroCombustivelHistorico, filtroStatusHistorico, buscaHistorico, bicos, funcionarios]);
 
   // Aferições agrupadas por combustível para o Histórico de Aferições
   const historicoPorCombustivel = useMemo(() => {
@@ -997,7 +1008,10 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   // Handlers de Aferição
   const handleSalvarAfericao = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bicoAtivo) return;
+    if (!bicoAtivo || salvandoAfericao) return;
+    setSalvandoAfericao(true);
+    setSucessoAfericao('');
+    try {
 
     const tqObj = tanques.find((t) => t.id === bicoAtivo.tanqueId);
     const funcObj = funcionarios.find((f) => f.id === funcionarioId);
@@ -1016,7 +1030,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
       produto: bicoAtivo.produto,
       funcionarioId: funcionarioId || 'operador',
       responsavelNome: funcObj?.nome || userProfile?.nome || 'Operador',
-      data: new Date().toISOString().slice(0, 10),
+      data: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
       hora: new Date().toLocaleTimeString('pt-BR').slice(0, 5),
       volumeNominal,
       volumeAferido,
@@ -1065,10 +1079,31 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
     setEncerranteFinalAfericao('');
     setLacreInmetroAfericao('');
     setObservacao('');
-    setCombustivelAfericao('');
-    setEtapaAfericao(1);
-    setIsModalAfericao(false);
+    setVolumeAferido(20.0);
+    // Continua na tela de aferição para o próximo registro, mantendo o combustível.
+    // Avança para o próximo bico do mesmo combustível ainda sem aferição hoje.
+    const doCombustivel = bicosDoCombustivel(bicos, combustivelAfericao || bicoAtivo.produto);
+    const jaAferidosHoje = new Set(
+      afericoesDoDia.map((a) => a.bicoId).concat(bicoAtivo.id)
+    );
+    const proximo = doCombustivel.find((b) => !jaAferidosHoje.has(b.id));
+    if (proximo) setBicoId(proximo.id);
+    const totalHoje = afericoesDoDia.length + 1;
+    setSucessoAfericao(
+      `Aferição do Bico ${bicoAtivo.numero} (${bicoAtivo.produto}) salva. ` +
+        `${totalHoje} ${totalHoje === 1 ? 'aferição feita' : 'aferições feitas'} hoje.` +
+        (proximo
+          ? ` Próximo: Bico ${proximo.numero}.`
+          : ' Todos os bicos deste combustível já foram aferidos hoje — troque o combustível ou feche a tela.')
+    );
+    setEtapaAfericao(2);
     onReload();
+    } catch (err) {
+      console.error('Erro ao salvar aferição:', err);
+      setErroInline('Erro ao salvar a aferição. Confira a conexão e tente de novo.');
+    } finally {
+      setSalvandoAfericao(false);
+    }
   };
 
   const handleEditarAfericao = (a: Afericao) => {
@@ -2106,9 +2141,9 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
             <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
                 <History className="w-4 h-4 text-slate-500" />
-                <span>Histórico de Aferições de Pista</span>
+                <span>Aferições de hoje — {hojeFormatado}</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-200 font-mono text-slate-700">
-                  {afericoesHistoricoFiltradas.length} de {afericoes.length}
+                  {afericoesHistoricoFiltradas.length} de {afericoesDoDia.length} hoje
                 </span>
               </div>
 
@@ -2170,10 +2205,10 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                       : 'bg-white text-slate-700 hover:bg-slate-200 border border-slate-200'
                   }`}
                 >
-                  Todos ({afericoes.length})
+                  Todos ({afericoesDoDia.length})
                 </button>
                 {produtosExistentes.map((prod) => {
-                  const qtd = afericoes.filter((a) => a.produto === prod).length;
+                  const qtd = afericoesDoDia.filter((a) => a.produto === prod).length;
                   const isSel = filtroCombustivelHistorico === prod;
                   return (
                     <button
@@ -2252,7 +2287,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
               <div className="divide-y divide-slate-200">
                 {historicoPorCombustivel.length === 0 ? (
                   <div className="px-6 py-10 text-center text-slate-400 text-xs">
-                    Nenhuma aferição de 20L encontrada com os filtros selecionados.
+                    Nenhuma aferição feita hoje ({hojeFormatado}) com os filtros selecionados. O histórico completo fica na seção de relatório.
                   </div>
                 ) : (
                   historicoPorCombustivel.map((grupo) => (
@@ -2577,6 +2612,12 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
               >
                 ‹ Trocar combustível ({combustivelAfericao})
               </button>
+              {sucessoAfericao && (
+                <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs font-semibold text-emerald-900 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{sucessoAfericao} Continue registrando ou feche a tela quando terminar.</span>
+                </div>
+              )}
               {rascunhoAfericaoEm !== null && (
                 <AvisoRascunhoRestaurado
                   salvoEm={rascunhoAfericaoEm}
@@ -2870,14 +2911,15 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                   onClick={() => setIsModalAfericao(false)}
                   className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition"
                 >
-                  Cancelar
+                  Fechar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700 transition flex items-center gap-1.5 shadow-xs"
+                  disabled={salvandoAfericao}
+                  className="px-5 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700 transition flex items-center gap-1.5 shadow-xs disabled:opacity-50"
                 >
                   <Gauge className="w-4 h-4" />
-                  Salvar Aferição de 20L
+                  {salvandoAfericao ? 'Salvando...' : 'Salvar e continuar'}
                 </button>
               </div>
             </form>
