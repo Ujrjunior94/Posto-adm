@@ -5,6 +5,16 @@ import { useAuth } from '../../contexts/AuthContext';
 import { calcularAfericao, TOLERANCIA_DESVIO_PADRAO_L } from '../../utils/calculations';
 import { PRECOS_PADRAO_COMBUSTIVEL, formatarPrecoLitro } from '../../utils/pricing';
 import { ordenarBicosCrescente } from '../../utils/fechamentoBicos';
+import {
+  agruparAfericoesPorCombustivel,
+  ordenarAfericoesPorBico,
+} from '../../utils/afericaoFluxo';
+import {
+  CardAfericaoSimples,
+  ResumoAfericoesSimples,
+  SeletorVisaoRelatorioAfericao,
+  useVisaoRelatorioAfericao,
+} from './RelatorioAfericaoSimples';
 import { requisitarLeituraAfericaoOCR } from '../../services/geminiOcrService';
 import {
   Camera,
@@ -146,6 +156,7 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
   // Filtros do Relatório de Aferição
   const [filtroBicoRelatorio, setFiltroBicoRelatorio] = useState<string>('TODOS');
   const [filtroApenasComFoto, setFiltroApenasComFoto] = useState<boolean>(false);
+  const [visaoRelatorio, setVisaoRelatorio] = useVisaoRelatorioAfericao();
 
   const mostrarToast = (msg: string) => {
     setToastMsg(msg);
@@ -675,6 +686,9 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
     })
     .sort((x, y) => `${y.data}T${y.hora}`.localeCompare(`${x.data}T${x.hora}`));
 
+  const gruposRelatorioPorCombustivel = agruparAfericoesPorCombustivel<Afericao>(afericoesRelatorio);
+  const relatorioPorBicoCrescente = ordenarAfericoesPorBico<Afericao>(afericoesRelatorio);
+
   const exportarRelatorioAfericaoCSV = () => {
     const cabecalho = [
       'Data',
@@ -774,7 +788,7 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
             }`}
           >
             <Camera className="w-4 h-4" />
-            <span>2. Gerar Relatório de Aferição com Informações da Foto ({afericoes.length})</span>
+            <span>2. Relatório de aferição — histórico completo ({afericoes.length})</span>
           </button>
         </div>
 
@@ -1218,8 +1232,15 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
       ===================================================================== */}
       {secaoAtiva === 'RELATORIO_FOTO' && (
         <div className="space-y-6">
-          {/* Painel de Upload e Extração de Foto da Aferição (Oculto na impressão) */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 print:hidden">
+          {/* Leitor de foto: recolhido, o relatório vem primeiro */}
+          <details
+            open={Boolean(fotoPreview)}
+            className="bg-white rounded-2xl border border-slate-200 shadow-xs print:hidden"
+          >
+            <summary className="px-4 py-3 text-sm font-semibold text-blue-700 cursor-pointer select-none">
+              Ler aferição por foto (IA)
+            </summary>
+          <div className="px-6 pb-6 space-y-5">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-xs shrink-0">
@@ -1511,26 +1532,22 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
             )}
           </div>
 
-          {/* =====================================================================
-              RELATÓRIO OFICIAL DE AFERIÇÃO COM INFORMAÇÕES DA FOTO (IMPRIMÍVEL)
-          ===================================================================== */}
+          </details>
+
+          {/* Relatório simplificado de aferições (histórico completo) */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm print:shadow-none print:border-none space-y-6">
             {/* Cabeçalho Oficial do Relatório */}
             <div className="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <div className="text-[10px] font-mono font-extrabold uppercase tracking-widest text-amber-700">
-                  DOCUMENTO METROLÓGICO OFICIAL • PADRÃO INMETRO 20,000 LITROS (±100 ml)
-                </div>
-                <h2 className="text-xl font-black text-slate-900 uppercase mt-0.5">
-                  RELATÓRIO TÉCNICO DE AFERIÇÃO DE BICOS, BOMBAS E TANQUES
-                </h2>
+                <h2 className="text-xl font-black text-slate-900">Relatório de aferições</h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Posto Conectado 24h na Nuvem • Emitido em: {new Date().toLocaleString('pt-BR')} • Responsável:{' '}
-                  <strong>{userProfile?.nome || 'Gerência Operacional'}</strong>
+                  Histórico completo • Emitido em {new Date().toLocaleString('pt-BR')} •{' '}
+                  {userProfile?.nome || 'Gerência'}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <SeletorVisaoRelatorioAfericao visao={visaoRelatorio} onChange={setVisaoRelatorio} />
                 <select
                   value={filtroBicoRelatorio}
                   onChange={(e) => setFiltroBicoRelatorio(e.target.value)}
@@ -1573,53 +1590,14 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
               </div>
             </div>
 
-            {/* Resumo Executivo do Relatório */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                  Bicos & Tanques Cadastrados
-                </span>
-                <div className="text-lg font-black font-mono text-slate-900 mt-0.5">
-                  {bicos.length} Bicos • {tanques.length} Tanques
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
-                <span className="text-[10px] font-bold uppercase text-emerald-800 block">
-                  Aferições Conformes (±100ml)
-                </span>
-                <div className="text-lg font-black font-mono text-emerald-700 mt-0.5">
-                  {afericoesRelatorio.filter((a) => a.resultado === 'CONFORME').length} /{' '}
-                  {afericoesRelatorio.length}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200">
-                <span className="text-[10px] font-bold uppercase text-amber-900 block">
-                  Registros com Dados de Foto
-                </span>
-                <div className="text-lg font-black font-mono text-amber-800 mt-0.5">
-                  {
-                    afericoesRelatorio.filter(
-                      (a) => a.fotoEvidenciaBase64 || a.resumoFotoIA || a.origemRegistro === 'FOTO_IA'
-                    ).length
-                  }
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
-                <span className="text-[10px] font-bold uppercase text-blue-800 block">
-                  Volume Total Aferido (Retorno)
-                </span>
-                <div className="text-lg font-black font-mono text-blue-900 mt-0.5">
-                  {afericoesRelatorio.reduce((acc, a) => acc + a.volumeAferido, 0).toFixed(3)} L
-                </div>
-              </div>
-            </div>
+            <ResumoAfericoesSimples lista={afericoesRelatorio} rotulo="aferições no relatório" />
 
-            {/* Quadro 1: Cadastro Atual de Bicos e Tanques Vinculados */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                <Fuel className="w-4 h-4 text-amber-600" />
-                1. Quadro de Cadastro de Bicos e Tanques Vinculados na Pista
-              </h3>
+            {/* Cadastro de bicos/tanques: só em "ver detalhes" */}
+            <details className="print:hidden">
+              <summary className="text-sm font-semibold text-blue-700 cursor-pointer select-none">
+                Ver cadastro de bicos e tanques ({bicos.length} bicos • {tanques.length} tanques)
+              </summary>
+            <div className="space-y-2 mt-3">
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-slate-100 text-slate-700 uppercase font-bold">
@@ -1681,127 +1659,50 @@ export const PainelCadastroERelatorioFoto: React.FC<PainelCadastroERelatorioFoto
               </div>
             </div>
 
-            {/* Quadro 2: Tabela Detalhada de Aferições com Informações da Foto */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                <Gauge className="w-4 h-4 text-emerald-600" />
-                2. Registros de Aferição Metrológica (20L) e Informações Extraídas da Foto
-              </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-100 text-slate-700 uppercase font-bold">
-                    <tr>
-                      <th className="px-3 py-2">Foto</th>
-                      <th className="px-3 py-2">Data / Hora</th>
-                      <th className="px-3 py-2">Bico / Bomba</th>
-                      <th className="px-3 py-2">Tanque / Combustível</th>
-                      <th className="px-3 py-2 text-right">Encerrante</th>
-                      <th className="px-3 py-2 text-right">Vol. Lido (20L)</th>
-                      <th className="px-3 py-2 text-right">Desvio (ml)</th>
-                      <th className="px-3 py-2">Informações da Foto / Lacre / Obs.</th>
-                      <th className="px-3 py-2 text-center">Parecer Inmetro</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {afericoesRelatorio.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
-                          Nenhuma aferição registrada para os filtros atuais. Envie uma foto acima ou registre uma aferição de 20L.
-                        </td>
-                      </tr>
-                    ) : (
-                      afericoesRelatorio.map((a) => {
-                        const bicoObj = bicos.find((b) => b.id === a.bicoId);
-                        const tqObj =
-                          tanques.find((t) => t.id === a.tanqueId || t.id === bicoObj?.tanqueId) ||
-                          tanques.find((t) => t.produto.toLowerCase() === a.produto.toLowerCase());
-                        const diffMl = Math.round(a.diferenca * 1000);
-                        const isOk = Math.abs(diffMl) <= Math.round((a.toleranciaConfigurada || 0.1) * 1000);
+            </details>
 
-                        return (
-                          <tr key={a.id} className="hover:bg-slate-50">
-                            <td className="px-3 py-2">
-                              {a.fotoEvidenciaBase64 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setFotoAmpliada(a.fotoEvidenciaBase64!)}
-                                  className="block w-12 h-10 rounded border border-slate-300 overflow-hidden bg-slate-950 hover:ring-2 hover:ring-amber-500 transition"
-                                  title="Clique para ampliar a foto da aferição"
-                                >
-                                  <img
-                                    src={a.fotoEvidenciaBase64}
-                                    alt="Evidência"
-                                    className="w-full h-full object-cover"
-                                  />
-                                </button>
-                              ) : (
-                                <span className="text-[10px] font-mono text-slate-400">Manual</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 font-mono whitespace-nowrap">
-                              <div>{a.data}</div>
-                              <div className="text-[10px] text-slate-500">{a.hora}</div>
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="font-bold text-slate-900">
-                                Bico #{String(a.bicoNumero || bicoObj?.numero || '01').padStart(2, '0')} (Lado{' '}
-                                {a.ladoBomba || bicoObj?.lado || 'A'})
-                              </div>
-                              <div className="text-[10px] text-slate-500">
-                                {a.bombaNome || bicoObj?.bomba || 'Bomba 01'}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="font-semibold text-slate-800">{a.produto}</div>
-                              <div className="text-[10px] font-mono text-blue-700 font-bold">
-                                {a.tanqueCodigo || tqObj?.codigo || 'TQ-01'}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono">
-                              {a.encerranteFinal !== undefined
-                                ? a.encerranteFinal.toLocaleString('pt-BR')
-                                : bicoObj?.ultimoEncerrante
-                                ? bicoObj.ultimoEncerrante.toLocaleString('pt-BR')
-                                : '—'}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold text-slate-900">
-                              {a.volumeAferido.toFixed(3)} L
-                            </td>
-                            <td
-                              className={`px-3 py-2 text-right font-mono font-extrabold ${
-                                isOk ? 'text-emerald-700' : 'text-red-700'
-                              }`}
-                            >
-                              {diffMl > 0 ? `+${diffMl}` : diffMl} ml
-                            </td>
-                            <td className="px-3 py-2 max-w-xs">
-                              <div className="text-slate-800 font-medium leading-snug">
-                                {a.resumoFotoIA || a.observacao || a.equipamento}
-                              </div>
-                              {a.lacreInmetro && (
-                                <div className="text-[10px] font-mono text-slate-500">
-                                  Lacre/Cert.: {a.lacreInmetro}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-center">
-                              {isOk ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> CONFORME
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-800 border border-red-200 font-bold text-[10px]">
-                                  <XCircle className="w-3 h-3 text-red-600" /> FORA ±100ml
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="space-y-2">
+              {afericoesRelatorio.length === 0 ? (
+                <div className="px-6 py-10 text-center text-slate-400 text-sm border border-slate-200 rounded-xl">
+                  Nenhuma aferição registrada para os filtros atuais.
+                </div>
+              ) : visaoRelatorio === 'COMBUSTIVEL' ? (
+                <div className="space-y-5">
+                  {gruposRelatorioPorCombustivel.map((grupo) => (
+                    <section key={grupo.produto} className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
+                        <h3 className="font-bold text-sm text-slate-900">{grupo.produto}</h3>
+                        <ResumoAfericoesSimples lista={grupo.lista} rotulo="aferição(ões)" />
+                      </div>
+                      <div className="space-y-2">
+                        {grupo.lista.map((a) => (
+                          <CardAfericaoSimples
+                            key={a.id}
+                            afericao={a}
+                            bico={bicos.find((b) => b.id === a.bicoId)}
+                            responsavelNome={
+                              funcionarios.find((f) => f.id === a.funcionarioId)?.nome
+                            }
+                            onVerFoto={setFotoAmpliada}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {relatorioPorBicoCrescente.map((a) => (
+                    <CardAfericaoSimples
+                      key={a.id}
+                      afericao={a}
+                      bico={bicos.find((b) => b.id === a.bicoId)}
+                      responsavelNome={funcionarios.find((f) => f.id === a.funcionarioId)?.nome}
+                      onVerFoto={setFotoAmpliada}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Assinaturas Técnicas para Impressão */}

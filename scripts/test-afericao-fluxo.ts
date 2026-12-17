@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import {
+  agruparAfericoesPorCombustivel,
   agruparBicosAfericao,
   bicosDoCombustivel,
   combustiveisComBicos,
+  desvioAfericao,
+  ordenarAfericoesPorBico,
+  resumoAfericoes,
   resumoValorAfericao,
 } from '../src/utils/afericaoFluxo';
-import type { Bico } from '../src/types';
+import type { Afericao, Bico } from '../src/types';
 
 let passou = 0;
 const ok = (nome: string, fn: () => void) => {
@@ -61,4 +65,68 @@ ok('desvio negativo vale a diferença em reais', () => {
   assert.equal(r.valorDesvio, -0.4);
 });
 
-console.log(`\n${passou}/6 testes de fluxo de aferição passaram`);
+const afericao = (
+  bicoNumero: number,
+  produto: string,
+  diferenca: number,
+  hora = '08:00'
+): Afericao =>
+  ({
+    id: `a${bicoNumero}-${hora}`,
+    bicoId: `b${bicoNumero}`,
+    bicoNumero,
+    produto,
+    data: '2026-12-17',
+    hora,
+    volumeNominal: 20,
+    volumeAferido: 20 + diferenca,
+    diferenca,
+    toleranciaConfigurada: 0.1,
+  }) as Afericao;
+
+const afericoes = [
+  afericao(10, 'Gasolina Comum', 0.05),
+  afericao(2, 'Diesel S10', -0.15),
+  afericao(1, 'Gasolina Comum', 0.02),
+  afericao(2, 'Diesel S10', 0.01, '09:00'),
+];
+
+ok('desvio em ml, percentual e conformidade', () => {
+  assert.deepEqual(desvioAfericao(afericao(1, 'Gasolina Comum', 0.05)), {
+    ml: 50,
+    percentual: 0.25,
+    conforme: true,
+  });
+  assert.equal(desvioAfericao(afericao(2, 'Diesel S10', -0.15)).conforme, false);
+});
+
+ok('resumo enxuto conta conformes, fora e desvio medio', () => {
+  assert.deepEqual(resumoAfericoes(afericoes), {
+    total: 4,
+    conformes: 3,
+    foraDoLimite: 1,
+    desvioMedioMl: -17,
+  });
+});
+
+ok('ordem crescente de bico e numerica natural', () => {
+  assert.deepEqual(
+    ordenarAfericoesPorBico(afericoes).map((a) => a.bicoNumero),
+    [1, 2, 2, 10]
+  );
+});
+
+ok('agrupa por combustivel com bicos crescentes e subtotal', () => {
+  const grupos = agruparAfericoesPorCombustivel(afericoes);
+  assert.deepEqual(
+    grupos.map((g) => g.produto),
+    ['Diesel S10', 'Gasolina Comum']
+  );
+  assert.deepEqual(
+    grupos[1].lista.map((a) => a.bicoNumero),
+    [1, 10]
+  );
+  assert.equal(grupos[0].resumo.foraDoLimite, 1);
+});
+
+console.log(`\n${passou}/10 testes de fluxo de aferição passaram`);
