@@ -58,8 +58,15 @@ import {
   salvarRascunho,
 } from '../../utils/rascunhoFormulario';
 import { AvisoRascunhoRestaurado } from '../../components/AvisoRascunhoRestaurado';
+import {
+  agruparBicosAfericao,
+  bicosDoCombustivel,
+  combustiveisComBicos,
+  resumoValorAfericao,
+} from '../../utils/afericaoFluxo';
 
 interface RascunhoNovaAfericao {
+  combustivelSelecionado?: string;
   bicoId: string;
   volumeAferido: number;
   toleranciaConfigurada: number;
@@ -131,6 +138,9 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
 
   // Modais de Aferições
   const [isModalAfericao, setIsModalAfericao] = useState(false);
+  // Tela independente de aferição: 1) combustível 2) bicos daquele combustível
+  const [etapaAfericao, setEtapaAfericao] = useState<1 | 2>(1);
+  const [combustivelAfericao, setCombustivelAfericao] = useState('');
   const [isModalBico, setIsModalBico] = useState(false);
   const [bicoEditandoCadastro, setBicoEditandoCadastro] = useState<Bico | null>(null);
   const [bicoParaExcluir, setBicoParaExcluir] = useState<Bico | null>(null);
@@ -183,6 +193,10 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   );
 
   const aplicarRascunhoAfericao = (d: RascunhoNovaAfericao) => {
+    if (d.combustivelSelecionado) {
+      setCombustivelAfericao(d.combustivelSelecionado);
+      setEtapaAfericao(2);
+    }
     if (d.bicoId) setBicoId(d.bicoId);
     setVolumeAferido(d.volumeAferido ?? 20.0);
     setToleranciaConfigurada(d.toleranciaConfigurada ?? TOLERANCIA_DESVIO_PADRAO_L);
@@ -270,6 +284,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   useEffect(() => {
     if (!isModalAfericao || !digitouAfericaoRef.current) return;
     const snapshot: RascunhoNovaAfericao = {
+      combustivelSelecionado: combustivelAfericao,
       bicoId,
       volumeAferido,
       toleranciaConfigurada,
@@ -295,6 +310,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   }, [
     isModalAfericao,
     chaveRascunhoAfericao,
+    combustivelAfericao,
     bicoId,
     volumeAferido,
     toleranciaConfigurada,
@@ -351,6 +367,29 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   }, [funcionarios, funcionarioId]);
 
   const bicoAtivo = bicos.find((b) => b.id === bicoId) || bicos[0];
+  const combustiveisAfericao = useMemo(() => combustiveisComBicos(bicos), [bicos]);
+  const gruposBicosAfericao = useMemo(
+    () => agruparBicosAfericao(bicos, combustivelAfericao),
+    [bicos, combustivelAfericao]
+  );
+  const precoBicoAtivo = bicoAtivo ? calcularPrecoEfetivoBico(bicoAtivo) : null;
+  const resumoValor = resumoValorAfericao(precoBicoAtivo?.precoFinal || 0, volumeAferido, volumeNominal);
+
+  const abrirTelaAfericao = () => {
+    // Começa sempre pela seleção do combustível, salvo rascunho em andamento
+    if (!combustivelAfericao) setEtapaAfericao(1);
+    setIsModalAfericao(true);
+  };
+
+  const selecionarCombustivelAfericao = (combustivel: string) => {
+    digitouAfericaoRef.current = true;
+    setCombustivelAfericao(combustivel);
+    const doCombustivel = bicosDoCombustivel(bicos, combustivel);
+    if (doCombustivel.length > 0 && !doCombustivel.some((b) => b.id === bicoId)) {
+      setBicoId(doCombustivel[0].id);
+    }
+    setEtapaAfericao(2);
+  };
   const calculoAfericaoAtiva = calcularAfericao(volumeAferido, 20.0, toleranciaConfigurada);
   const { diferenca, diferencaMl, resultado } = calculoAfericaoAtiva;
 
@@ -924,7 +963,11 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
           if (primeiro.encerranteFinal) setEncerranteFinalAfericao(String(primeiro.encerranteFinal));
           if (primeiro.lacreInmetro) setLacreInmetroAfericao(String(primeiro.lacreInmetro));
           const bMatch = bicos.find((b) => b.numero === Number(primeiro.numeroBico));
-          if (bMatch) setBicoId(bMatch.id);
+          if (bMatch) {
+            setBicoId(bMatch.id);
+            setCombustivelAfericao(bMatch.produto);
+            setEtapaAfericao(2);
+          }
         }
         if (data.equipamentoIdentificado) setEquipamento(data.equipamentoIdentificado);
         const resumo = primeiro?.detalhesFotoBico || data.resumoGeralFoto || '';
@@ -1009,6 +1052,8 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
     setEncerranteFinalAfericao('');
     setLacreInmetroAfericao('');
     setObservacao('');
+    setCombustivelAfericao('');
+    setEtapaAfericao(1);
     setIsModalAfericao(false);
     onReload();
   };
@@ -1263,11 +1308,11 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsModalAfericao(true)}
+            onClick={abrirTelaAfericao}
             className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl transition text-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Registrar Aferição 20L
+            Iniciar Aferição
           </button>
         </div>
       </div>
@@ -2432,10 +2477,10 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
         onSalvarLote={handleSalvarPrecosLote}
       />
 
-      {/* Modal de Aferição (Sempre 20L e Desvio entre ± 100 ml) */}
+      {/* Tela independente de aferição: só começar a aferição, sem relatório */}
       {isModalAfericao && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-50 overflow-y-auto"
           onChangeCapture={() => {
             digitouAfericaoRef.current = true;
           }}
@@ -2443,18 +2488,20 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
             digitouAfericaoRef.current = true;
           }}
         >
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in max-h-[92vh] overflow-y-auto">
+          <div className="max-w-3xl w-full mx-auto p-4 sm:p-6">
             <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-amber-50 text-amber-700 rounded-xl border border-amber-200">
                   <Gauge className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Nova Aferição de Bico (Balde 20L)
+                  <h3 className="text-lg font-bold text-slate-900">
+                    Aferição de 20 Litros
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Volume nominal de 20 Litros com verificação de desvio regulamentar entre ± 100 ml.
+                    {etapaAfericao === 1
+                      ? 'Passo 1 de 2 — selecione o combustível que vai aferir.'
+                      : `Passo 2 de 2 — bicos de ${combustivelAfericao}. Confira o preço e registre a leitura.`}
                   </p>
                 </div>
               </div>
@@ -2467,7 +2514,56 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
               </button>
             </div>
 
+            {etapaAfericao === 1 ? (
+              <div className="space-y-3 mt-5">
+                {combustiveisAfericao.length === 0 && (
+                  <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+                    Nenhum bico cadastrado. Cadastre os bicos antes de aferir.
+                  </div>
+                )}
+                {combustiveisAfericao.map((combustivel) => {
+                  const doCombustivel = bicosDoCombustivel(bicos, combustivel);
+                  const precos = doCombustivel.map((b) => calcularPrecoEfetivoBico(b).precoFinal);
+                  const precoMin = Math.min(...precos);
+                  const precoMax = Math.max(...precos);
+                  return (
+                    <button
+                      key={combustivel}
+                      type="button"
+                      onClick={() => selecionarCombustivelAfericao(combustivel)}
+                      className="w-full min-h-[64px] flex items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-2xl text-left shadow-xs hover:border-amber-400 active:bg-amber-50 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="p-2.5 bg-amber-50 text-amber-700 rounded-xl border border-amber-200">
+                          <Fuel className="w-5 h-5" />
+                        </span>
+                        <span>
+                          <span className="block font-bold text-slate-900">{combustivel}</span>
+                          <span className="block text-xs text-slate-500">
+                            {doCombustivel.length} {doCombustivel.length === 1 ? 'bico' : 'bicos'} •{' '}
+                            {precoMin === precoMax
+                              ? formatarPrecoLitro(precoMin, 3)
+                              : `${formatarPrecoLitro(precoMin, 3)} a ${formatarPrecoLitro(precoMax, 3)}`}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-amber-700 font-bold text-sm">Aferir ›</span>
+                    </button>
+                  );
+                })}
+                <p className="text-[11px] text-slate-400 text-center pt-1">
+                  O resultado completo de todos os bicos fica na seção de relatório.
+                </p>
+              </div>
+            ) : (
             <form onSubmit={handleSalvarAfericao} className="space-y-4 mt-4">
+              <button
+                type="button"
+                onClick={() => setEtapaAfericao(1)}
+                className="text-xs font-bold text-amber-700 hover:text-amber-900 cursor-pointer"
+              >
+                ‹ Trocar combustível ({combustivelAfericao})
+              </button>
               {rascunhoAfericaoEm !== null && (
                 <AvisoRascunhoRestaurado
                   salvoEm={rascunhoAfericaoEm}
@@ -2511,23 +2607,89 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                 </div>
               </div>
 
+              {/* Só os bicos do combustível selecionado, agrupados por bomba/lado */}
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold text-slate-700 uppercase">
+                  Bicos de {combustivelAfericao}
+                </label>
+                {gruposBicosAfericao.map((grupo) => (
+                  <div key={`${grupo.bomba}-${grupo.lado}`}>
+                    <div className="text-[11px] font-bold text-slate-500 mb-1.5">
+                      {grupo.bomba} • Lado {grupo.lado}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {grupo.bicos.map((b) => {
+                        const preco = calcularPrecoEfetivoBico(b);
+                        const selecionado = b.id === bicoId;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => setBicoId(b.id)}
+                            className={`min-h-[56px] p-3 rounded-xl border text-left cursor-pointer ${
+                              selecionado
+                                ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-200'
+                                : 'border-slate-200 bg-white hover:border-amber-300'
+                            }`}
+                          >
+                            <span className="block font-bold text-slate-900 text-sm">Bico {b.numero}</span>
+                            <span className="block text-[11px] text-slate-500 font-mono">
+                              {formatarPrecoLitro(preco.precoFinal, 3)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                {/* Conferência de preço e valores dos 20 litros */}
+                {bicoAtivo && precoBicoAtivo && (
+                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+                    <div className="text-xs font-bold text-emerald-900 uppercase mb-2">
+                      Conferência de preço — Bico {bicoAtivo.numero} ({combustivelAfericao})
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 uppercase">Quantidade</span>
+                        <strong className="block text-base text-slate-900 font-mono">20 litros</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 uppercase">Valor do litro</span>
+                        <strong className="block text-base text-slate-900 font-mono">
+                          {formatarPrecoLitro(precoBicoAtivo.precoFinal, 3)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 uppercase">Valor total (20L)</span>
+                        <strong className="block text-base text-emerald-800 font-mono">
+                          {formatarMoeda(resumoValor.valorTotalNominal)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 uppercase">Desvio</span>
+                        <strong
+                          className={`block text-base font-mono ${
+                            resultado === 'CONFORME' ? 'text-emerald-800' : 'text-red-700'
+                          }`}
+                        >
+                          {diferencaMl > 0 ? `+${diferencaMl}` : diferencaMl} ml
+                        </strong>
+                        <span className="block text-[11px] text-slate-500 font-mono">
+                          {formatarMoeda(resumoValor.valorDesvio)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      Pelo volume lido ({volumeAferido.toFixed(3)} L), o valor é{' '}
+                      <strong className="font-mono">{formatarMoeda(resumoValor.valorTotalAferido)}</strong>.
+                      {precoBicoAtivo.temDesconto && ' Preço com desconto aplicado.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Bico Selecionado
-                  </label>
-                  <select
-                    value={bicoId}
-                    onChange={(e) => setBicoId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
-                  >
-                    {ordenarBicosCrescente(bicos).map((b) => (
-                      <option key={b.id} value={b.id}>
-                        Bico {b.numero} — {b.produto} ({b.bomba})
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
@@ -2706,6 +2868,7 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
