@@ -14,6 +14,7 @@ import {
   formatarMoeda,
 } from '../../utils/calculations';
 import { exportarRateioTurnoPDF } from '../../utils/pdfGenerator';
+import { ehTurnoHorista, resumirSobrasFaltasPorColaborador } from './rateioResumo';
 import {
   DollarSign,
   Users,
@@ -75,14 +76,6 @@ const TURNOS_OFICIAIS = [
     iconColor: 'text-slate-700',
   },
   {
-    id: 'Turno Horista',
-    nome: 'Turno Horista',
-    horario: '09:00 às 18:24',
-    descricao: 'Horista',
-    badgeClass: 'bg-teal-100 text-teal-900 border-teal-300',
-    iconColor: 'text-teal-600',
-  },
-  {
     id: 'Turno ADM (08h - 17h)',
     nome: 'Turno ADM',
     horario: '08:00 às 17:00',
@@ -114,9 +107,11 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
   const hoje = new Date().toISOString().split('T')[0];
   const [dataSelecionada, setDataSelecionada] = useState(hoje);
   const [turnoSelecionado, setTurnoSelecionado] = useState<string>('Turno 1 - Manhã (06h - 15h24)');
-  const [visualizacao, setVisualizacao] = useState<'NOVO_RATEIO' | 'HISTORICO' | 'RECIBO_IMPRESSAO'>('NOVO_RATEIO');
+  const [visualizacao, setVisualizacao] = useState<'NOVO_RATEIO' | 'HISTORICO' | 'RESUMO_COLABORADOR' | 'RECIBO_IMPRESSAO'>('NOVO_RATEIO');
   const [rateioParaImprimir, setRateioParaImprimir] = useState<RateioTurno | null>(null);
   const [editandoRateioId, setEditandoRateioId] = useState<string | null>(null);
+  const [salvandoRateio, setSalvandoRateio] = useState(false);
+  const [confirmacaoSalvar, setConfirmacaoSalvar] = useState('');
 
   // Estado do Formulário de Rateio Atual
   const [tipoDiferenca, setTipoDiferenca] = useState<TipoDiferencaTurno>('FALTA');
@@ -171,20 +166,26 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
     const isTurno1 = turnoSelecionado.includes('Turno 1') || turnoSelecionado.includes('Manhã');
     const isTurno2 = turnoSelecionado.includes('Turno 2') || turnoSelecionado.includes('Tarde');
     const isTurno3 = turnoSelecionado.includes('Turno 3') || turnoSelecionado.includes('Noite');
-    const isHorista = turnoSelecionado.includes('Horista');
-
     const matchTurnoStr = (t?: string) => {
       const val = (t || '').toLowerCase();
-      if (isHorista) return val.includes('horista') || val === 'hor';
+      // Horista não entra no rateio de sobras e faltas.
+      if (ehTurnoHorista(val)) return false;
       if (isTurno1) return val.includes('manhã') || val.includes('manha') || val.includes('06h') || val.includes('turno 1') || val.includes('1t') || val === 't1';
       if (isTurno2) return val.includes('tarde') || ((val.includes('13h') || val.includes('14h')) && !val.includes('06h')) || val.includes('turno 2') || val.includes('2t') || val === 't2';
       if (isTurno3) return val.includes('noite') || (val.includes('22h') && !val.includes('13h') && !val.includes('14h')) || val.includes('00h') || val.includes('turno 3') || val.includes('3t') || val === 't3';
       return val === turnoSelecionado.toLowerCase();
     };
 
+    // Quem está de horista neste dia fica fora do rateio, mesmo com sobreposição de horário.
+    const idsHoristasDoDia = new Set(
+      escalas
+        .filter((e) => e.data === dataSelecionada && ehTurnoHorista(e.turno))
+        .map((e) => e.funcionarioId)
+    );
+
     // 1. Procura escalas deste dia e turno
     const escalasTurno = escalas.filter(
-      (e) => e.data === dataSelecionada && matchTurnoStr(e.turno)
+      (e) => e.data === dataSelecionada && matchTurnoStr(e.turno) && !idsHoristasDoDia.has(e.funcionarioId)
     );
 
     if (escalasTurno.length > 0) {
@@ -205,7 +206,7 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
     } else {
       // Se não tiver escala específica registrada, busca frentistas ativos do posto para preenchimento rápido
       const frentistasAtivos = funcionarios
-        .filter((f) => f.status === 'ATIVO')
+        .filter((f) => f.status === 'ATIVO' && !idsHoristasDoDia.has(f.id) && !ehTurnoHorista(f.turnoPreferencial))
         .slice(0, 4)
         .map((f) => ({
           funcionarioId: f.id,
@@ -270,9 +271,14 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
   };
 
   // Adicionar funcionário manualmente ao rateio do turno
+  const idsHoristasDoDia = useMemo(
+    () => new Set(escalas.filter((e) => e.data === dataSelecionada && ehTurnoHorista(e.turno)).map((e) => e.funcionarioId)),
+    [escalas, dataSelecionada]
+  );
+
   const handleAdicionarFuncionarioManual = (funcionarioId: string) => {
     const jaExiste = integrantesTurno.some((i) => i.funcionarioId === funcionarioId);
-    if (jaExiste) return;
+    if (jaExiste || idsHoristasDoDia.has(funcionarioId)) return;
 
     const func = funcionarios.find((f) => f.id === funcionarioId);
     if (!func) return;
@@ -309,8 +315,17 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
     );
   }, [valorTotalDiferenca, tipoDiferenca, integrantesTurno]);
 
+  const resumoPorColaborador = useMemo(
+    () => resumirSobrasFaltasPorColaborador(rateios),
+    [rateios]
+  );
+
   // Salvar Rateio Oficial no Firestore
   const handleSalvarRateio = async () => {
+    if (ehTurnoHorista(turnoSelecionado)) {
+      alert('Horista não entra no rateio de sobras e faltas. Selecione Turno 1, 2 ou 3.');
+      return;
+    }
     if (integrantesTurno.length === 0) {
       alert('Adicione ao menos um colaborador ao turno para calcular o rateio.');
       return;
@@ -331,7 +346,8 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
       };
     });
 
-    const id = editandoRateioId || `rateio-${dataSelecionada}-${turnoSelecionado.split(' ')[1].toLowerCase()}`;
+    // ID único por inclusão: salvar de novo no mesmo turno cria outro registro, sem sobrescrever.
+    const id = editandoRateioId || `rateio-${dataSelecionada}-${turnoSelecionado.split(' ')[1].toLowerCase()}-${Date.now()}`;
 
     const novoRateio: RateioTurno = {
       id,
@@ -352,6 +368,8 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
       atualizadoEm: new Date().toISOString(),
     };
 
+    setSalvandoRateio(true);
+    try {
     await repoRateio.save(postoId, novoRateio);
     await registrarAuditoria(
       postoId,
@@ -368,7 +386,16 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
     setEditandoRateioId(null);
     await carregarRateios();
     onReload();
-    setVisualizacao('HISTORICO');
+    // Continua na mesma tela para seguir incluindo: limpa só valor/motivo.
+    setValorTotalDiferenca(0);
+    setMotivoDiferenca('');
+    setConfirmacaoSalvar(
+      `Rateio salvo: ${tipoDiferenca === 'FALTA' ? 'falta' : 'sobra'} de ${formatarMoeda(valorTotalDiferenca)} em ${dataSelecionada.split('-').reverse().join('/')} (${turnoSelecionado}). Pode incluir o próximo aqui mesmo.`
+    );
+    setVisualizacao('NOVO_RATEIO');
+    } finally {
+      setSalvandoRateio(false);
+    }
   };
 
   const handleEditarRateio = (r: RateioTurno) => {
@@ -426,7 +453,7 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setVisualizacao('NOVO_RATEIO')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
@@ -449,11 +476,30 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
             <Calendar className="w-4 h-4" />
             <span>Histórico de Rateios ({rateios.length})</span>
           </button>
+          <button
+            onClick={() => setVisualizacao('RESUMO_COLABORADOR')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+              visualizacao === 'RESUMO_COLABORADOR'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Sobras e faltas por colaborador</span>
+          </button>
         </div>
       </div>
 
       {/* TELA 1: NOVO RATEIO DE TURNO */}
       {visualizacao === 'NOVO_RATEIO' && (
+        <>
+        {confirmacaoSalvar && (
+          <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-2xl px-4 py-3 text-sm font-semibold flex items-start gap-2">
+            <CheckCircle2 className="w-5 h-5 shrink-0" />
+            <span>{confirmacaoSalvar}</span>
+          </div>
+        )}
+        <p className="text-xs font-semibold text-slate-500">Horista não entra no rateio de sobras e faltas.</p>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Coluna Esquerda: Configuração do Turno e Diferença */}
           <div className="lg:col-span-1 space-y-6">
@@ -630,7 +676,7 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
                     + Adicionar outro colaborador
                   </option>
                   {funcionarios
-                    .filter((f) => !integrantesTurno.some((i) => i.funcionarioId === f.id))
+                    .filter((f) => !integrantesTurno.some((i) => i.funcionarioId === f.id) && !idsHoristasDoDia.has(f.id) && !ehTurnoHorista(f.turnoPreferencial))
                     .map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.nome} ({f.cargo || 'Frentista'})
@@ -745,15 +791,69 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
                   <button
                     type="button"
                     onClick={handleSalvarRateio}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition"
+                    disabled={salvandoRateio}
+                    className="flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-xs transition"
                   >
                     <FileCheck className="w-4 h-4" />
-                    <span>Salvar Rateio do Turno</span>
+                    <span>{salvandoRateio ? 'Salvando...' : 'Salvar e continuar nesta tela'}</span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
+        </div>
+        </>
+      )}
+
+      {/* TELA: SOBRAS E FALTAS POR COLABORADOR */}
+      {visualizacao === 'RESUMO_COLABORADOR' && (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-amber-600" />
+              <span>Sobras e faltas por colaborador</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Soma de todos os rateios salvos. Dívida = faltas menos sobras. Horista fora do rateio.
+            </p>
+          </div>
+          {resumoPorColaborador.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+              Nenhum rateio salvo ainda para somar.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {resumoPorColaborador.map((item) => (
+                <div key={item.funcionarioId} className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{item.funcionarioNome}</div>
+                      <div className="text-[11px] text-slate-400">{item.quantidadeRateios} rateio(s) no período</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">Dívida</div>
+                      <div className={`font-mono font-black text-lg ${item.dividaPendente > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                        {formatarMoeda(item.dividaPendente)}
+                      </div>
+                      {item.divida !== item.dividaPendente && (
+                        <div className="text-[11px] text-slate-400">total {formatarMoeda(item.divida)} · resto já pago</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-3 text-center">
+                    <div className="bg-red-50 rounded-xl py-2">
+                      <div className="text-[10px] font-bold uppercase text-red-400">Faltas</div>
+                      <div className="font-mono font-bold text-red-700">{formatarMoeda(item.totalFaltas)}</div>
+                    </div>
+                    <div className="bg-emerald-50 rounded-xl py-2">
+                      <div className="text-[10px] font-bold uppercase text-emerald-500">Sobras</div>
+                      <div className="font-mono font-bold text-emerald-700">{formatarMoeda(item.totalSobras)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
