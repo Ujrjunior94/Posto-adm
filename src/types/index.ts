@@ -845,3 +845,31 @@ export interface RateioTurno {
   criadoEm: string;
   atualizadoEm: string;
 }
+
+// ============================================================
+// Balanço Mensal — medição de estoque na data do balanço da
+// empresa. Cada balanço é uma medição (estoque físico por
+// combustível); o período de conferência vai de um balanço até
+// o próximo (ou até hoje, se for o último). O estoque inicial do
+// período fica travado: corrigir exige desbloqueio confirmado.
+// ============================================================
+
+export interface EstoqueBalancoMensal {
+  /** Combustível canônico (um dos COMBUSTIVEIS_PRINCIPAIS_LIST). */
+  produto: CombustivelPrincipal | string;
+  /** Litros medidos fisicamente nos tanques na data do balanço. */
+  litros: number;
+}
+
+export interface BalancoMensal {
+  id: string;
+  postoId: string;
+  /** Data do balanço da empresa, YYYY-MM-DD. */
+  data: string;
+  /** Estoque medido por combustível nesse balanço. */
+  estoques: EstoqueBalancoMensal[];
+  responsavelNome?: string;
+  observacoes?: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}

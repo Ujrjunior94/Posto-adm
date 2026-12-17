@@ -32,6 +32,7 @@ import { FechamentoCaixaView } from './features/fechamento/FechamentoCaixaView';
 import { filtrarFechamentosAtivos } from './utils/juntarFechamentos';
 import { SobrasFaltasView } from './features/sobras-faltas/SobrasFaltasView';
 import { LMCView } from './features/lmc/LMCView';
+import { BalancoMensalView } from './features/balanco-mensal/BalancoMensalView';
 import { TanquesView } from './features/tanques/TanquesView';
 import { BicosAfericoesView } from './features/afericoes/BicosAfericoesView';
 import { AnalisesConformidadeView } from './features/analises/AnalisesConformidadeView';
@@ -59,6 +60,7 @@ import {
   CheckCircle2,
   Loader2,
   BookOpen,
+  ClipboardList,
   Scale,
   Sun,
   Sunrise,
@@ -206,6 +208,13 @@ const MENU_SECONDARY_ITEMS: MenuItemDef[] = [
     description: 'Livro de movimentação ANP',
   },
   {
+    id: 'balanco-mensal',
+    label: 'Balanço Mensal',
+    shortLabel: 'Balanço',
+    icon: ClipboardList,
+    description: 'Estoque entre balanços da empresa',
+  },
+  {
     id: 'analises',
     label: 'Qualidade & ANP',
     shortLabel: 'Qualidade',
@@ -241,6 +250,7 @@ const MainApp: React.FC = () => {
   const { isOnline, pendingCount, syncNow } = useSync();
 
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [abrirAfericaoAoEntrar, setAbrirAfericaoAoEntrar] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [maisModulosAberto, setMaisModulosAberto] = useState(false);
@@ -1218,6 +1228,10 @@ const MainApp: React.FC = () => {
               escalasImportadas={escalasImportadas}
               registrosLMC={registrosLMC}
               onNavigate={(aba) => setActiveTab(aba)}
+              onIniciarAfericao={() => {
+                setAbrirAfericaoAoEntrar(true);
+                setActiveTab('afericoes');
+              }}
             />
           )}
 
@@ -1265,6 +1279,16 @@ const MainApp: React.FC = () => {
             />
           )}
 
+          {activeTab === 'balanco-mensal' && (
+            <BalancoMensalView
+              tanques={tanques}
+              fechamentos={fechamentosAtivos}
+              registrosLMC={registrosLMC}
+              postoNome={postoNome}
+              onReload={carregarDados}
+            />
+          )}
+
           {activeTab === 'tanques' && (
             <TanquesView tanques={tanques} bicos={bicos} onReload={carregarDados} />
           )}
@@ -1277,6 +1301,8 @@ const MainApp: React.FC = () => {
               funcionarios={funcionarios}
               onReload={carregarDados}
               onNavigateConfig={() => setActiveTab('configuracao')}
+              abrirAfericaoAoEntrar={abrirAfericaoAoEntrar}
+              onAfericaoAberta={() => setAbrirAfericaoAoEntrar(false)}
             />
           )}
 
@@ -1357,7 +1383,7 @@ const MainApp: React.FC = () => {
               setMobileMenuOpen(false);
             }}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
-              ['afericoes', 'tanques', 'fechamento', 'lmc', 'analises', 'sobras-faltas'].includes(activeTab)
+              ['afericoes', 'tanques', 'fechamento', 'lmc', 'balanco-mensal', 'analises', 'sobras-faltas'].includes(activeTab)
                 ? 'text-blue-400 font-bold'
                 : 'text-slate-400'
             }`}

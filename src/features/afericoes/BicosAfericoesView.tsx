@@ -98,6 +98,8 @@ interface BicosAfericoesProps {
   funcionarios: Funcionario[];
   onReload: () => void;
   onNavigateConfig?: () => void;
+  abrirAfericaoAoEntrar?: boolean;
+  onAfericaoAberta?: () => void;
 }
 
 export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
@@ -107,6 +109,8 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
   funcionarios,
   onReload,
   onNavigateConfig,
+  abrirAfericaoAoEntrar = false,
+  onAfericaoAberta,
 }) => {
   const { postoId, userProfile } = useAuth();
   const [erroInline, setErroInline] = useState('');
@@ -380,6 +384,15 @@ export const BicosAfericoesView: React.FC<BicosAfericoesProps> = ({
     if (!combustivelAfericao) setEtapaAfericao(1);
     setIsModalAfericao(true);
   };
+
+  // Atalho da página de início: abre direto a tela de aferição ao entrar
+  useEffect(() => {
+    if (abrirAfericaoAoEntrar) {
+      abrirTelaAfericao();
+      onAfericaoAberta?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirAfericaoAoEntrar]);
 
   const selecionarCombustivelAfericao = (combustivel: string) => {
     digitouAfericaoRef.current = true;

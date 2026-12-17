@@ -27,6 +27,7 @@ import {
   Sun,
   ArrowRight,
   BarChart3,
+  Scale,
 } from 'lucide-react';
 import { formatarMoeda } from '../../utils/calculations';
 import { obterCoresCombustivel } from '../../utils/fuelColors';
@@ -50,6 +51,7 @@ interface DashboardProps {
   escalasImportadas?: EscalaImportada[];
   registrosLMC?: LMCRegistro[];
   onNavigate: (aba: string) => void;
+  onIniciarAfericao?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardProps> = ({
@@ -65,6 +67,7 @@ export const DashboardView: React.FC<DashboardProps> = ({
   densidades,
   registrosLMC = [],
   onNavigate,
+  onIniciarAfericao,
 }) => {
   const [mostrarDetalhesHoje, setMostrarDetalhesHoje] = useState(false);
   const [mostrarGraficos, setMostrarGraficos] = useState(false);
@@ -115,6 +118,22 @@ export const DashboardView: React.FC<DashboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => (onIniciarAfericao ? onIniciarAfericao() : onNavigate('afericoes'))}
+            className="flex-1 sm:flex-none min-h-[48px] px-4 py-2 text-sm font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Gauge className="w-4 h-4" />
+            <span>Iniciar Aferição</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('balanco-mensal')}
+            className="flex-1 sm:flex-none min-h-[48px] px-4 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Scale className="w-4 h-4" />
+            <span>Balanço Mensal</span>
+          </button>
           {podeGerir && (
             <button
               type="button"
