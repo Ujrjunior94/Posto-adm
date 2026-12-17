@@ -23,7 +23,6 @@ const COR_POR_COMBUSTIVEL: Record<string, string> = {
   'Gasolina Aditivada': '#0284c7',
   Etanol: '#059669',
   'Diesel S10': '#d97706',
-  'Diesel S500': '#4f46e5',
   Total: '#0f172a',
 };
 

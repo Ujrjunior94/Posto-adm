@@ -20,7 +20,11 @@ import {
   calcularPeriodoBalanco,
   estoquesDoBalanco,
   dataNoPeriodo,
+  estoquesPreservadosBalanco,
+  itensPreservadosLancamentoBalanco,
   montarPeriodosBalanco,
+  normalizarCombustivelBalanco,
+  proximoDiaLancamentoBalanco,
   somarDiasIso,
   somarEstoqueTanques,
   sugestaoAutomaticaDoDia,
@@ -429,7 +433,9 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
       id: existente?.id || `lancamento-${lancDataEfetiva}`,
       postoId,
       data: lancDataEfetiva,
-      itens,
+      // Preserva itens antigos fora da tela (ex.: Diesel S500 já
+      // lançado) para salvar de novo não apagar dado gravado.
+      itens: [...itens, ...itensPreservadosLancamentoBalanco(existente)],
       responsavelNome: userProfile?.nome || undefined,
       observacoes: lancObservacoes.trim() || undefined,
       criadoEm: existente?.criadoEm || agora,
@@ -447,9 +453,46 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
           : null,
         lancamento as unknown as Record<string, unknown>
       );
-      exibirSucesso(
-        `Compras e vendas de ${formatarDataBR(lancamento.data)} salvas no balanço.`
+      // Lançamento em sequência: passa para o próximo dia com as
+      // células limpas. Se o próximo dia já foi lançado, carrega os
+      // valores dele em vez de limpar (para não sobrescrever sem ver).
+      const proximoDia = proximoDiaLancamentoBalanco(
+        lancamento.data,
+        periodo,
+        hojeIso
       );
+      if (proximoDia) {
+        const existenteProximo = lancamentos.find(
+          (l) => l.data === proximoDia
+        );
+        if (existenteProximo) {
+          preencherFormLancamento(existenteProximo);
+          exibirSucesso(
+            `Compras e vendas de ${formatarDataBR(lancamento.data)} salvas. ` +
+              `${formatarDataBR(proximoDia)} já tinha lançamento — valores carregados para conferir.`
+          );
+        } else {
+          const comprasLimpas: Record<string, string> = {};
+          const vendasLimpas: Record<string, string> = {};
+          COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+            comprasLimpas[produto] = '0';
+            vendasLimpas[produto] = '0';
+          });
+          setLancData(proximoDia);
+          setLancCompras(comprasLimpas);
+          setLancVendas(vendasLimpas);
+          setLancObservacoes('');
+          exibirSucesso(
+            `Compras e vendas de ${formatarDataBR(lancamento.data)} salvas. ` +
+              `Próximo dia: ${formatarDataBR(proximoDia)}, campos limpos.`
+          );
+        }
+      } else {
+        exibirSucesso(
+          `Compras e vendas de ${formatarDataBR(lancamento.data)} salvas no balanço. ` +
+            'Não há próximo dia neste período para lançar.'
+        );
+      }
       onReload?.();
     } catch {
       setErroLancamento(
@@ -540,7 +583,8 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
       id: editando?.id || `balanco-${formData}-${Date.now()}`,
       postoId,
       data: formData,
-      estoques,
+      // Preserva estoques antigos fora da tela (ex.: Diesel S500).
+      estoques: [...estoques, ...estoquesPreservadosBalanco(editando)],
       responsavelNome: formResponsavel.trim() || undefined,
       observacoes: formObservacoes.trim() || undefined,
       criadoEm: editando?.criadoEm || agora,
@@ -1121,8 +1165,9 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
             <p className="text-[11px] text-slate-500 leading-relaxed">
               Lance <strong>todos os dias</strong> as compras e vendas de
               cada combustível, em litros. É só isso que entra na conta do
-              balanço — nada é puxado automático. Salvar de novo no mesmo
-              dia corrige o lançamento daquele dia.
+              balanço — nada é puxado automático. Ao salvar, o app passa
+              para o próximo dia com os campos limpos, para lançar em
+              sequência. Para corrigir um dia, escolha a data dele acima.
             </p>
 
             {erroLancamento && (
@@ -1227,7 +1272,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                 {salvandoLancamento && (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 )}
-                Salvar lançamento do dia
+                Salvar e ir para o próximo dia
               </button>
               <button
                 type="button"
@@ -1257,11 +1302,16 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               ) : (
                 <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
                   {lancamentosDoPeriodo.map((lancamento) => {
-                    const totalCompras = lancamento.itens.reduce(
+                    const itensDaTela = lancamento.itens.filter((i) =>
+                      COMBUSTIVEIS_CANONICOS.includes(
+                        normalizarCombustivelBalanco(i.produto)
+                      )
+                    );
+                    const totalCompras = itensDaTela.reduce(
                       (acc, i) => acc + (Number(i.comprasLitros) || 0),
                       0
                     );
-                    const totalVendas = lancamento.itens.reduce(
+                    const totalVendas = itensDaTela.reduce(
                       (acc, i) => acc + (Number(i.vendasLitros) || 0),
                       0
                     );

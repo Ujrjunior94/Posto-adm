@@ -7,11 +7,15 @@ import {
   Tanque,
 } from '../src/types';
 import {
+  COMBUSTIVEIS_CANONICOS,
   calcularDiaBalanco,
   calcularPeriodoBalanco,
   dataNoPeriodo,
+  estoquesPreservadosBalanco,
+  itensPreservadosLancamentoBalanco,
   montarPeriodosBalanco,
   normalizarCombustivelBalanco,
+  proximoDiaLancamentoBalanco,
   somarEstoqueTanques,
   sugestaoAutomaticaDoDia,
   validarBalancoMensal,
@@ -225,14 +229,15 @@ runTest('Período fechado: compras/vendas MANUAIS diárias, sobra e falta', () =
   assert.equal(ga.situacao, 'FALTA');
   assert.equal(ga.percentualSobreVendas, null); // sem vendas no período
 
-  // Total: inicial 33000, compras 7000, vendas 9900, esperado 30100,
-  // atual 29900, diferença -200.
-  assert.equal(resultado.total.estoqueInicial, 33000);
+  // Total SEM Diesel S500 (retirado do balanço): inicial 27000,
+  // compras 7000, vendas 9900, esperado 24100, atual 24000, dif. -100.
+  assert.equal(resultado.linhas.some((l) => l.produto === 'Diesel S500'), false);
+  assert.equal(resultado.total.estoqueInicial, 27000);
   assert.equal(resultado.total.compras, 7000);
   assert.equal(resultado.total.vendas, 9900);
-  assert.equal(resultado.total.estoqueEsperado, 30100);
-  assert.equal(resultado.total.estoqueAtual, 29900);
-  assert.equal(resultado.total.diferenca, -200);
+  assert.equal(resultado.total.estoqueEsperado, 24100);
+  assert.equal(resultado.total.estoqueAtual, 24000);
+  assert.equal(resultado.total.diferenca, -100);
   assert.equal(resultado.total.situacao, 'FALTA');
 });
 
@@ -292,7 +297,7 @@ runTest('Estoque dos tanques: soma por combustível, sem nível = sem medição,
   assert.equal(resultado.porProduto['Gasolina Comum'], 10000);
   assert.equal(resultado.porProduto['Etanol'], 3000);
   assert.equal(resultado.porProduto['Diesel S10'], null);
-  assert.equal(resultado.porProduto['Diesel S500'], null); // só tanque inativo
+  assert.equal('Diesel S500' in resultado.porProduto, false); // S500 fora do balanço
   assert.deepEqual(resultado.tanquesSemNivel, ['TQ-04 (Diesel S10)']);
   assert.deepEqual(resultado.produtosForaCanonicos, ['GNV']);
 });
@@ -309,7 +314,7 @@ runTest('Avisos: dias sem lançamento manual e combustível fora do padrão', ()
   assert.deepEqual(resultado.diasSemLancamento, ['2026-12-16', '2026-12-17']);
   assert.ok(resultado.avisos.some((a) => a.includes('sem lançamento manual')));
   assert.ok(resultado.avisos.some((a) => a.includes('GNV')));
-  // GNV não entra nas compras dos 5 combustíveis; dia sem lançamento = zero.
+  // GNV não entra nas compras dos combustíveis do balanço; dia sem lançamento = zero.
   assert.equal(resultado.total.compras, 1000);
   assert.equal(resultado.total.vendas, 300);
 });
@@ -415,10 +420,59 @@ runTest('Validação: data futura, duplicada e estoque faltando são barrados', 
   );
   assert.ok(
     validarBalancoMensal(
-      { data: '2026-12-17', estoques: estoques.slice(0, 4) },
+      { data: '2026-12-17', estoques: estoques.slice(0, 3) },
       existentes,
       '2026-12-17'
-    ).some((e) => e.includes('Diesel S500'))
+    ).some((e) => e.includes('Diesel S10'))
+  );
+});
+
+runTest('Diesel S500 retirado: fora da lista, da conta e sem aviso; dado antigo preservado', () => {
+  assert.equal(COMBUSTIVEIS_CANONICOS.includes('Diesel S500'), false);
+  assert.equal(COMBUSTIVEIS_CANONICOS.length, 4);
+  const inicial = balanco('b1', '2026-12-16', estoquesBase);
+  const [periodo] = montarPeriodosBalanco([inicial], '2026-12-17');
+  const lancamentoAntigo = lancamento('2026-12-17', [
+    { produto: 'Gasolina Comum', compras: 0, vendas: 100 },
+    { produto: 'Diesel S500', compras: 5000, vendas: 900 },
+  ]);
+  const resultado = calcularPeriodoBalanco(periodo, [lancamentoAntigo]);
+  assert.equal(resultado.total.compras, 0);
+  assert.equal(resultado.total.vendas, 100);
+  assert.equal(resultado.avisos.some((a) => a.includes('S500')), false);
+  // Salvar de novo preserva o item/estoque antigo de S500 (não apaga).
+  assert.deepEqual(itensPreservadosLancamentoBalanco(lancamentoAntigo), [
+    { produto: 'Diesel S500', comprasLitros: 5000, vendasLitros: 900 },
+  ]);
+  assert.deepEqual(estoquesPreservadosBalanco(inicial), [
+    { produto: 'Diesel S500', litros: 6000 },
+  ]);
+});
+
+runTest('Salvar lançamento: próximo dia dentro do período, sem passar de hoje/fim', () => {
+  const inicial = balanco('b1', '2026-12-10', estoquesBase);
+  const final = balanco('b2', '2026-12-16', estoquesBase);
+  const [periodoFechado, periodoAberto] = montarPeriodosBalanco(
+    [inicial, final],
+    '2026-12-17'
+  );
+  assert.equal(
+    proximoDiaLancamentoBalanco('2026-12-11', periodoFechado, '2026-12-17'),
+    '2026-12-12'
+  );
+  // Último dia do período fechado: não há próximo.
+  assert.equal(
+    proximoDiaLancamentoBalanco('2026-12-16', periodoFechado, '2026-12-17'),
+    null
+  );
+  // Período aberto: hoje é o limite, não avança para o futuro.
+  assert.equal(
+    proximoDiaLancamentoBalanco('2026-12-17', periodoAberto, '2026-12-17'),
+    null
+  );
+  assert.equal(
+    proximoDiaLancamentoBalanco('2026-12-16', periodoAberto, '2026-12-17'),
+    '2026-12-17'
   );
 });
 

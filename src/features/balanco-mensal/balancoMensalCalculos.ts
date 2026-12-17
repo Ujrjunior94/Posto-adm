@@ -32,14 +32,29 @@ import { resumirPorCombustivel } from '../../utils/juntarFechamentos';
  *   preenchido pela soma do nível dos tanques), só para conferência.
  */
 
-export const COMBUSTIVEIS_CANONICOS: string[] = [...COMBUSTIVEIS_PRINCIPAIS_LIST];
+/**
+ * Combustíveis do Balanço Mensal: os principais SEM o Diesel S500,
+ * retirado a pedido do Junior (17/12/2026). O S500 continua existindo
+ * nos outros módulos (LMC, tanques, bicos); aqui ele só não aparece
+ * para lançar nem entra na conta. Dados antigos de S500 já salvos no
+ * balanço são preservados, apenas ignorados na exibição/cálculo.
+ */
+export const COMBUSTIVEIS_CANONICOS: string[] = COMBUSTIVEIS_PRINCIPAIS_LIST.filter(
+  (produto) => produto !== 'Diesel S500'
+);
+
+/** O nome é Diesel S500 (em qualquer grafia)? Fora do Balanço Mensal. */
+export function ehDieselS500(nome: string): boolean {
+  const n = (nome || '').toLowerCase();
+  return n.includes('s500') || n.includes('s-500');
+}
 
 export function ehCombustivelCanonico(produto: string): boolean {
   return COMBUSTIVEIS_CANONICOS.includes(produto);
 }
 
 /**
- * Normaliza o nome do combustível para um dos 5 canônicos.
+ * Normaliza o nome do combustível para um dos canônicos do balanço.
  * Mesma ideia do normalizarCombustivel do gráfico de vendas diárias
  * (Etanol Hidratado -> Etanol), com a ordem ajustada para "Diesel S10
  * Aditivado" não cair em Gasolina Aditivada. Nome desconhecido volta
@@ -136,7 +151,7 @@ export interface EstoqueTanquesResultado {
   porProduto: Record<string, number | null>;
   /** Rótulos dos tanques ativos sem nível informado. */
   tanquesSemNivel: string[];
-  /** Produtos de tanques fora dos 5 canônicos. */
+  /** Produtos de tanques fora dos canônicos do balanço (S500 não entra). */
   produtosForaCanonicos: string[];
 }
 
@@ -159,6 +174,8 @@ export function somarEstoqueTanques(tanques: Tanque[]): EstoqueTanquesResultado 
   (tanques || [])
     .filter((tanque) => tanque.ativo !== false)
     .forEach((tanque) => {
+      // Diesel S500 fora do Balanço Mensal: ignora sem gerar aviso.
+      if (ehDieselS500(tanque.produto)) return;
       const produto = normalizarCombustivelBalanco(tanque.produto);
       if (!ehCombustivelCanonico(produto)) {
         produtosForaCanonicos.add(tanque.produto || produto);
@@ -355,6 +372,7 @@ function movimentacaoNoIntervalo(
     dataNoPeriodo(registro.data, inicioExclusivo, fimInclusivo)
   );
   lmcDoPeriodo.forEach((registro) => {
+    if (ehDieselS500(registro.produto)) return;
     const produto = normalizarCombustivelBalanco(registro.produto);
     if (!ehCombustivelCanonico(produto)) {
       if (numero(registro.entradas) !== 0) foraCanonicos.add(registro.produto || produto);
@@ -381,6 +399,7 @@ function movimentacaoNoIntervalo(
   // pela string crua do produto; aqui reagrupamos pelo nome canônico
   // (ex.: "Etanol Hidratado" e "Etanol" somam juntos).
   resumirPorCombustivel(fechamentosDoPeriodo).forEach((resumo) => {
+    if (ehDieselS500(resumo.produto)) return;
     const produto = normalizarCombustivelBalanco(resumo.produto);
     if (!ehCombustivelCanonico(produto)) {
       if (resumo.litrosVendidos !== 0) foraCanonicos.add(resumo.produto);
@@ -430,6 +449,8 @@ export function movimentacaoManualNoIntervalo(
   );
   doPeriodo.forEach((lancamento) => {
     (lancamento.itens || []).forEach((item) => {
+      // Item antigo de S500: preservado no registro, fora da conta.
+      if (ehDieselS500(item.produto)) return;
       const produto = normalizarCombustivelBalanco(item.produto);
       if (!ehCombustivelCanonico(produto)) {
         if (numero(item.comprasLitros) !== 0 || numero(item.vendasLitros) !== 0) {
@@ -629,7 +650,7 @@ export function calcularPeriodoBalanco(
 
   if (foraCanonicos.size > 0) {
     avisos.push(
-      `Combustível fora dos 5 padrões, fora da conta: ${[...foraCanonicos].join(', ')}. ` +
+      `Combustível fora dos padrões do balanço, fora da conta: ${[...foraCanonicos].join(', ')}. ` +
         'Confira o lançamento manual desse combustível.'
     );
   }
@@ -781,4 +802,43 @@ export function validarBalancoMensal(
     }
   });
   return erros;
+}
+
+/**
+ * Próximo dia para lançar depois de salvar (lançamento em sequência):
+ * o dia seguinte, se ainda estiver dentro do período e não for futuro.
+ * Null = não há próximo dia (fim do período ou hoje já é o último).
+ */
+export function proximoDiaLancamentoBalanco(
+  dataSalva: string,
+  periodo: PeriodoBalanco,
+  hojeIso: string
+): string | null {
+  if (!ehDataIsoValida(dataSalva)) return null;
+  const proximo = somarDiasIso(dataSalva, 1);
+  if (proximo > periodo.fim || proximo > hojeIso) return null;
+  return proximo;
+}
+
+/**
+ * Itens antigos fora da tela do balanço (ex.: Diesel S500 já lançado)
+ * que devem ser PRESERVADOS ao salvar de novo o mesmo dia, para a
+ * retirada do S500 da tela não apagar dado já gravado.
+ */
+export function itensPreservadosLancamentoBalanco(
+  existente: LancamentoDiarioBalancoMensal | null | undefined
+): LancamentoDiarioBalancoMensal['itens'] {
+  return (existente?.itens || []).filter(
+    (item) => !ehCombustivelCanonico(normalizarCombustivelBalanco(item.produto))
+  );
+}
+
+/** Estoques antigos fora da tela (ex.: S500) preservados ao corrigir. */
+export function estoquesPreservadosBalanco(
+  existente: BalancoMensal | null | undefined
+): BalancoMensal['estoques'] {
+  return (existente?.estoques || []).filter(
+    (estoque) =>
+      !ehCombustivelCanonico(normalizarCombustivelBalanco(estoque.produto))
+  );
 }
