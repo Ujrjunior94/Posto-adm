@@ -873,3 +873,29 @@ export interface BalancoMensal {
   criadoEm: string;
   atualizadoEm: string;
 }
+
+/** Compras e vendas manuais de um combustível em um dia do balanço. */
+export interface ItemLancamentoDiarioBalanco {
+  produto: CombustivelPrincipal | string;
+  comprasLitros: number;
+  vendasLitros: number;
+}
+
+/**
+ * Lançamento MANUAL de compras/vendas de um dia, usado no cálculo do
+ * Balanço Mensal (pedido do Junior: ele lança todos os dias, em vez de
+ * o app puxar automático do LMC/fechamentos). Um registro por dia
+ * (id determinístico por data); o período a que pertence é definido
+ * pela data, entre um balanço e o próximo.
+ */
+export interface LancamentoDiarioBalancoMensal {
+  id: string;
+  postoId: string;
+  /** Dia do lançamento, YYYY-MM-DD. */
+  data: string;
+  itens: ItemLancamentoDiarioBalanco[];
+  responsavelNome?: string;
+  observacoes?: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}

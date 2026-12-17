@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   BalancoMensal,
   FechamentoCaixa,
+  LancamentoDiarioBalancoMensal,
   LMCRegistro,
   Tanque,
 } from '../src/types';
@@ -12,7 +13,9 @@ import {
   montarPeriodosBalanco,
   normalizarCombustivelBalanco,
   somarEstoqueTanques,
+  sugestaoAutomaticaDoDia,
   validarBalancoMensal,
+  validarLancamentoDiarioBalanco,
 } from '../src/features/balanco-mensal/balancoMensalCalculos';
 
 let total = 0;
@@ -112,6 +115,25 @@ function fechamento(
   };
 }
 
+
+function lancamento(
+  data: string,
+  itens: { produto: string; compras: number; vendas: number }[]
+): LancamentoDiarioBalancoMensal {
+  return {
+    id: `lancamento-${data}`,
+    postoId: 'posto-matriz-01',
+    data,
+    itens: itens.map((item) => ({
+      produto: item.produto,
+      comprasLitros: item.compras,
+      vendasLitros: item.vendas,
+    })),
+    criadoEm: `${data}T12:00:00Z`,
+    atualizadoEm: `${data}T12:00:00Z`,
+  };
+}
+
 const estoquesBase = {
   'Gasolina Comum': 10000,
   'Gasolina Aditivada': 5000,
@@ -154,7 +176,7 @@ runTest('Períodos: ordena por data, fecha no próximo balanço e abre o último
   assert.equal(periodos[1].balancoFinal, null);
 });
 
-runTest('Período fechado: compras do LMC, vendas dos fechamentos, sobra e falta', () => {
+runTest('Período fechado: compras/vendas MANUAIS diárias, sobra e falta', () => {
   const inicial = balanco('b1', '2026-11-16', estoquesBase);
   const final = balanco('b2', '2026-12-16', {
     'Gasolina Comum': 7300, // esperado 7200 -> sobra de 100
@@ -165,25 +187,21 @@ runTest('Período fechado: compras do LMC, vendas dos fechamentos, sobra e falta
   });
   const [periodo] = montarPeriodosBalanco([inicial, final], '2026-12-17');
 
-  const registrosLMC = [
-    lmc('l-fora-antes', '2026-11-16', 'Gasolina Comum', 99999), // dia do balanço: fora
-    lmc('l-gc', '2026-11-20', 'Gasolina Comum', 5000),
-    lmc('l-etanol', '2026-12-01', 'Etanol Hidratado', 2000),
-    lmc('l-fora-depois', '2026-12-17', 'Gasolina Comum', 88888), // depois do fim: fora
-  ];
-  const fechamentos = [
-    fechamento('f-fora', '2026-11-16', [{ produto: 'Gasolina Comum', litrosVendidos: 7777 }]),
-    fechamento('f1', '2026-11-20', [
-      { produto: 'Gasolina Comum', litrosVendidos: 4000 },
-      { produto: 'Etanol Hidratado', litrosVendidos: 1200 },
+  const lancamentos = [
+    // Dia do balanço inicial e depois do fim: fora do período.
+    lancamento('2026-11-16', [{ produto: 'Gasolina Comum', compras: 99999, vendas: 7777 }]),
+    lancamento('2026-11-20', [
+      { produto: 'Gasolina Comum', compras: 5000, vendas: 4000 },
+      { produto: 'Etanol Hidratado', compras: 2000, vendas: 1200 },
     ]),
-    fechamento('f2', '2026-12-16', [
-      { produto: 'Gasolina Comum', litrosVendidos: 3800 },
-      { produto: 'Etanol', litrosVendidos: 900 },
+    lancamento('2026-12-16', [
+      { produto: 'Gasolina Comum', compras: 0, vendas: 3800 },
+      { produto: 'Etanol', compras: 0, vendas: 900 },
     ]),
+    lancamento('2026-12-17', [{ produto: 'Gasolina Comum', compras: 88888, vendas: 0 }]),
   ];
 
-  const resultado = calcularPeriodoBalanco(periodo, registrosLMC, fechamentos);
+  const resultado = calcularPeriodoBalanco(periodo, lancamentos);
   const gc = resultado.linhas.find((l) => l.produto === 'Gasolina Comum')!;
   assert.equal(gc.estoqueInicial, 10000);
   assert.equal(gc.compras, 5000);
@@ -194,7 +212,7 @@ runTest('Período fechado: compras do LMC, vendas dos fechamentos, sobra e falta
   assert.equal(gc.situacao, 'SOBRA');
   assert.equal(gc.percentualSobreVendas, 1.28);
 
-  // Etanol Hidratado (LMC e bico) soma junto com Etanol.
+  // Etanol Hidratado (lançamento manual) soma junto com Etanol.
   const etanol = resultado.linhas.find((l) => l.produto === 'Etanol')!;
   assert.equal(etanol.compras, 2000);
   assert.equal(etanol.vendas, 2100);
@@ -223,8 +241,7 @@ runTest('Período em aberto: estoque atual informado; em branco = sem medição'
   const [periodo] = montarPeriodosBalanco([inicial], '2026-12-17');
   const resultado = calcularPeriodoBalanco(
     periodo,
-    [],
-    [fechamento('f1', '2026-12-17', [{ produto: 'Diesel S10', litrosVendidos: 500 }])],
+    [lancamento('2026-12-17', [{ produto: 'Diesel S10', compras: 0, vendas: 500 }])],
     {
       estoquesAtuaisInformados: {
         'Diesel S10': 7400, // esperado 7500 -> falta de 100
@@ -280,42 +297,79 @@ runTest('Estoque dos tanques: soma por combustível, sem nível = sem medição,
   assert.deepEqual(resultado.produtosForaCanonicos, ['GNV']);
 });
 
-runTest('Avisos: dias sem LMC, fechamento sem encerrantes e combustível fora do padrão', () => {
+runTest('Avisos: dias sem lançamento manual e combustível fora do padrão', () => {
   const inicial = balanco('b1', '2026-12-14', estoquesBase);
   const [periodo] = montarPeriodosBalanco([inicial], '2026-12-17');
-  const semEncerrantes = fechamento('f-sem', '2026-12-16', []);
-  const resultado = calcularPeriodoBalanco(
-    periodo,
-    [
-      lmc('l1', '2026-12-15', 'Gasolina Comum', 1000),
-      lmc('l-gnv', '2026-12-15', 'GNV', 500),
-    ],
-    [semEncerrantes]
-  );
-  assert.deepEqual(resultado.diasSemLMC, ['2026-12-16', '2026-12-17']);
-  assert.equal(resultado.fechamentosSemEncerrantes, 1);
-  assert.ok(resultado.avisos.some((a) => a.includes('sem lançamento no LMC')));
-  assert.ok(resultado.avisos.some((a) => a.includes('sem encerrantes')));
+  const resultado = calcularPeriodoBalanco(periodo, [
+    lancamento('2026-12-15', [
+      { produto: 'Gasolina Comum', compras: 1000, vendas: 300 },
+      { produto: 'GNV', compras: 500, vendas: 0 },
+    ]),
+  ]);
+  assert.deepEqual(resultado.diasSemLancamento, ['2026-12-16', '2026-12-17']);
+  assert.ok(resultado.avisos.some((a) => a.includes('sem lançamento manual')));
   assert.ok(resultado.avisos.some((a) => a.includes('GNV')));
-  // GNV não entra nas compras dos 5 combustíveis.
+  // GNV não entra nas compras dos 5 combustíveis; dia sem lançamento = zero.
   assert.equal(resultado.total.compras, 1000);
+  assert.equal(resultado.total.vendas, 300);
 });
 
-runTest('Relatório do dia: movimento do dia e acumulado até o dia', () => {
+runTest('Sugestão automática do dia: LMC + fechamentos, só para conferir', () => {
+  const sugestao = sugestaoAutomaticaDoDia(
+    '2026-12-15',
+    [lmc('l1', '2026-12-15', 'Gasolina Comum', 5000)],
+    [
+      fechamento('f1', '2026-12-15', [
+        { produto: 'Gasolina Comum', litrosVendidos: 800 },
+        { produto: 'Etanol Hidratado', litrosVendidos: 200 },
+      ]),
+    ]
+  );
+  assert.equal(sugestao.comprasPorProduto['Gasolina Comum'], 5000);
+  assert.equal(sugestao.vendasPorProduto['Gasolina Comum'], 800);
+  assert.equal(sugestao.vendasPorProduto['Etanol'], 200);
+});
+
+runTest('Validação do lançamento manual: fora do período, futuro e negativo', () => {
+  const inicial = balanco('b1', '2026-12-14', estoquesBase);
+  const [periodo] = montarPeriodosBalanco([inicial], '2026-12-17');
+  const itensOk = Object.keys(estoquesBase).map((produto) => ({
+    produto,
+    comprasLitros: 0,
+    vendasLitros: 0,
+  }));
+  assert.deepEqual(
+    validarLancamentoDiarioBalanco({ data: '2026-12-15', itens: itensOk }, periodo, '2026-12-17'),
+    []
+  );
+  assert.ok(
+    validarLancamentoDiarioBalanco({ data: '2026-12-14', itens: itensOk }, periodo, '2026-12-17')
+      .some((e) => e.includes('dentro do período'))
+  );
+  assert.ok(
+    validarLancamentoDiarioBalanco({ data: '2026-12-18', itens: itensOk }, periodo, '2026-12-17')
+      .some((e) => e.includes('futuro'))
+  );
+  const negativo = itensOk.map((i) =>
+    i.produto === 'Etanol' ? { ...i, vendasLitros: -1 } : i
+  );
+  assert.ok(
+    validarLancamentoDiarioBalanco({ data: '2026-12-15', itens: negativo }, periodo, '2026-12-17')
+      .some((e) => e.includes('negativas'))
+  );
+});
+
+runTest('Relatório do dia: manual do dia e acumulado até o dia', () => {
   const inicial = balanco('b1', '2026-11-16', estoquesBase);
   const final = balanco('b2', '2026-12-16', estoquesBase);
   const [periodo] = montarPeriodosBalanco([inicial, final], '2026-12-17');
-  const registrosLMC = [
-    lmc('l1', '2026-11-20', 'Gasolina Comum', 5000),
-    lmc('l2', '2026-12-10', 'Gasolina Comum', 3000),
-    lmc('l3', '2026-12-16', 'Gasolina Comum', 2000), // depois do dia do relatório
-  ];
-  const fechamentos = [
-    fechamento('f1', '2026-11-20', [{ produto: 'Gasolina Comum', litrosVendidos: 1000 }]),
-    fechamento('f2', '2026-12-10', [{ produto: 'Gasolina Comum', litrosVendidos: 1500 }]),
+  const lancamentos = [
+    lancamento('2026-11-20', [{ produto: 'Gasolina Comum', compras: 5000, vendas: 1000 }]),
+    lancamento('2026-12-10', [{ produto: 'Gasolina Comum', compras: 3000, vendas: 1500 }]),
+    lancamento('2026-12-16', [{ produto: 'Gasolina Comum', compras: 2000, vendas: 0 }]),
   ];
 
-  const dia = calcularDiaBalanco(periodo, '2026-12-10', registrosLMC, fechamentos);
+  const dia = calcularDiaBalanco(periodo, '2026-12-10', lancamentos);
   const gc = dia.linhas.find((l) => l.produto === 'Gasolina Comum')!;
   assert.equal(gc.comprasDia, 3000);
   assert.equal(gc.vendasDia, 1500);
@@ -324,7 +378,7 @@ runTest('Relatório do dia: movimento do dia e acumulado até o dia', () => {
   assert.equal(gc.estoqueEsperado, 15500); // 10000 + 8000 - 2500
   assert.equal(gc.diferenca, null); // sem medição informada
 
-  const diaComMedicao = calcularDiaBalanco(periodo, '2026-12-10', registrosLMC, fechamentos, {
+  const diaComMedicao = calcularDiaBalanco(periodo, '2026-12-10', lancamentos, {
     'Gasolina Comum': 15400,
   });
   const gc2 = diaComMedicao.linhas.find((l) => l.produto === 'Gasolina Comum')!;

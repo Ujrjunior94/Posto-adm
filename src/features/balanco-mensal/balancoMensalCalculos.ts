@@ -2,6 +2,7 @@ import {
   BalancoMensal,
   COMBUSTIVEIS_PRINCIPAIS_LIST,
   FechamentoCaixa,
+  LancamentoDiarioBalancoMensal,
   LMCRegistro,
   Tanque,
 } from '../../types';
@@ -19,12 +20,11 @@ import { resumirPorCombustivel } from '../../utils/juntarFechamentos';
  *   inclusive. Ou seja: (início, fim]. O dia do balanço inicial não entra
  *   (o estoque medido já é o resultado daquele dia) e o dia do balanço
  *   final entra (a medição final fecha o período).
- * - Compras: não há cadastro próprio de compras no app; a fonte somável
- *   é a soma das `entradas` lançadas no LMC no período. Se o LMC não foi
- *   lançado, a compra não aparece aqui.
- * - Vendas: soma dos fechamentos ativos (encerrantes de bicos) no
- *   período, via resumirPorCombustivel(). Os litrosVendidos já são
- *   líquidos de aferição — NÃO subtrair aferição de novo.
+ * - Compras e vendas: lançadas MANUALMENTE dia a dia pelo Junior
+ *   (LancamentoDiarioBalancoMensal), como ele pediu — o cálculo NÃO
+ *   puxa automático do LMC/fechamentos. Dia sem lançamento manual
+ *   entra como zero e gera aviso. O automático (LMC/fechamentos) só
+ *   existe como sugestão opcional de preenchimento na tela.
  * - Estoque esperado = inicial + compras − vendas.
  * - Diferença = estoque atual − estoque esperado (+ sobra, − falta).
  *   No período fechado, o estoque atual é o do balanço seguinte. No
@@ -400,13 +400,137 @@ function movimentacaoNoIntervalo(
   };
 }
 
+
+export interface MovimentacaoManual {
+  comprasPorProduto: Record<string, number>;
+  vendasPorProduto: Record<string, number>;
+  /** Dias do intervalo sem lançamento manual (entram como zero). */
+  diasSemLancamento: string[];
+  produtosForaCanonicos: string[];
+}
+
+/**
+ * Compras/vendas MANUAIS no intervalo (início, fim]: soma os lançamentos
+ * diários lançados pelo Junior. É esta a fonte do cálculo do balanço.
+ */
+export function movimentacaoManualNoIntervalo(
+  inicioExclusivo: string,
+  fimInclusivo: string,
+  lancamentos: LancamentoDiarioBalancoMensal[]
+): MovimentacaoManual {
+  const comprasPorProduto: Record<string, number> = {};
+  const vendasPorProduto: Record<string, number> = {};
+  COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+    comprasPorProduto[produto] = 0;
+    vendasPorProduto[produto] = 0;
+  });
+  const foraCanonicos = new Set<string>();
+  const doPeriodo = (lancamentos || []).filter((lancamento) =>
+    dataNoPeriodo(lancamento.data, inicioExclusivo, fimInclusivo)
+  );
+  doPeriodo.forEach((lancamento) => {
+    (lancamento.itens || []).forEach((item) => {
+      const produto = normalizarCombustivelBalanco(item.produto);
+      if (!ehCombustivelCanonico(produto)) {
+        if (numero(item.comprasLitros) !== 0 || numero(item.vendasLitros) !== 0) {
+          foraCanonicos.add(item.produto || produto);
+        }
+        return;
+      }
+      comprasPorProduto[produto] = arredondar2(
+        comprasPorProduto[produto] + numero(item.comprasLitros)
+      );
+      vendasPorProduto[produto] = arredondar2(
+        vendasPorProduto[produto] + numero(item.vendasLitros)
+      );
+    });
+  });
+  const datasLancadas = new Set(doPeriodo.map((l) => l.data));
+  const diasSemLancamento = listarDatasDoPeriodo(
+    inicioExclusivo,
+    fimInclusivo
+  ).filter((data) => !datasLancadas.has(data));
+  return {
+    comprasPorProduto,
+    vendasPorProduto,
+    diasSemLancamento,
+    produtosForaCanonicos: [...foraCanonicos],
+  };
+}
+
+export interface SugestaoAutomaticaDia {
+  comprasPorProduto: Record<string, number>;
+  vendasPorProduto: Record<string, number>;
+}
+
+/**
+ * Sugestão AUTOMÁTICA de um dia (compras = entradas do LMC, vendas =
+ * fechamentos), só para o botão opcional "preencher com automático" na
+ * tela. Não entra no cálculo sem o Junior confirmar e salvar manual.
+ */
+export function sugestaoAutomaticaDoDia(
+  dataDia: string,
+  registrosLMC: LMCRegistro[],
+  fechamentos: FechamentoCaixa[]
+): SugestaoAutomaticaDia {
+  const mov = movimentacaoNoIntervalo(
+    somarDiasIso(dataDia, -1),
+    dataDia,
+    registrosLMC,
+    fechamentos
+  );
+  return {
+    comprasPorProduto: mov.comprasPorProduto,
+    vendasPorProduto: mov.vendasPorProduto,
+  };
+}
+
+/** Valida um lançamento diário manual. Retorna erros (vazia = ok). */
+export function validarLancamentoDiarioBalanco(
+  candidato: {
+    data: string;
+    itens: { produto: string; comprasLitros: number; vendasLitros: number }[];
+  },
+  periodo: PeriodoBalanco,
+  hojeIso: string
+): string[] {
+  const erros: string[] = [];
+  if (!ehDataIsoValida(candidato.data)) {
+    erros.push('Informe a data do lançamento.');
+    return erros;
+  }
+  if (candidato.data > hojeIso) {
+    erros.push('A data do lançamento não pode ser no futuro.');
+  }
+  if (!dataNoPeriodo(candidato.data, periodo.inicio, periodo.fim)) {
+    erros.push(
+      'A data precisa estar dentro do período: depois do balanço inicial e até o fim do período.'
+    );
+  }
+  COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+    const item = (candidato.itens || []).find(
+      (i) => normalizarCombustivelBalanco(i.produto) === produto
+    );
+    if (!item) {
+      erros.push(`Informe compras e vendas de ${produto} (pode ser 0).`);
+      return;
+    }
+    if (!Number.isFinite(Number(item.comprasLitros)) || Number(item.comprasLitros) < 0) {
+      erros.push(`Compras de ${produto} não podem ser negativas.`);
+    }
+    if (!Number.isFinite(Number(item.vendasLitros)) || Number(item.vendasLitros) < 0) {
+      erros.push(`Vendas de ${produto} não podem ser negativas.`);
+    }
+  });
+  return erros;
+}
+
 export interface ResultadoPeriodoBalanco {
   periodo: PeriodoBalanco;
   linhas: LinhaBalanco[];
   total: LinhaBalanco;
   avisos: string[];
-  diasSemLMC: string[];
-  fechamentosSemEncerrantes: number;
+  diasSemLancamento: string[];
 }
 
 export interface OpcoesCalculoPeriodo {
@@ -422,8 +546,7 @@ export interface OpcoesCalculoPeriodo {
 /** Calcula a tabela completa de um período do balanço. */
 export function calcularPeriodoBalanco(
   periodo: PeriodoBalanco,
-  registrosLMC: LMCRegistro[],
-  fechamentos: FechamentoCaixa[],
+  lancamentos: LancamentoDiarioBalancoMensal[],
   opcoes: OpcoesCalculoPeriodo = {}
 ): ResultadoPeriodoBalanco {
   const iniciais = estoquesDoBalanco(periodo.balancoInicial);
@@ -431,11 +554,10 @@ export function calcularPeriodoBalanco(
     ? estoquesDoBalanco(periodo.balancoFinal)
     : null;
 
-  const movimentacao = movimentacaoNoIntervalo(
+  const movimentacao = movimentacaoManualNoIntervalo(
     periodo.inicio,
     periodo.fim,
-    registrosLMC,
-    fechamentos
+    lancamentos
   );
 
   const linhas = COMBUSTIVEIS_CANONICOS.map((produto) => {
@@ -470,17 +592,10 @@ export function calcularPeriodoBalanco(
     );
   }
 
-  if (movimentacao.diasSemLMC.length > 0) {
+  if (movimentacao.diasSemLancamento.length > 0) {
     avisos.push(
-      `${movimentacao.diasSemLMC.length} dia(s) do período sem lançamento no LMC. ` +
-        'As compras vêm das entradas do LMC: compra sem lançamento no LMC não entra na conta.'
-    );
-  }
-
-  if (movimentacao.fechamentosSemEncerrantes > 0) {
-    avisos.push(
-      `${movimentacao.fechamentosSemEncerrantes} fechamento(s) do período sem encerrantes de bicos: ` +
-        'as vendas desses fechamentos não entram na conta.'
+      `${movimentacao.diasSemLancamento.length} dia(s) do período sem lançamento manual de compras/vendas. ` +
+        'Esses dias entram como zero na conta: lance compras e vendas de cada dia.'
     );
   }
 
@@ -515,7 +630,7 @@ export function calcularPeriodoBalanco(
   if (foraCanonicos.size > 0) {
     avisos.push(
       `Combustível fora dos 5 padrões, fora da conta: ${[...foraCanonicos].join(', ')}. ` +
-        'Confira o cadastro do tanque/bico ou o lançamento no LMC.'
+        'Confira o lançamento manual desse combustível.'
     );
   }
 
@@ -524,8 +639,7 @@ export function calcularPeriodoBalanco(
     linhas,
     total: montarTotal(linhas),
     avisos,
-    diasSemLMC: movimentacao.diasSemLMC,
-    fechamentosSemEncerrantes: movimentacao.fechamentosSemEncerrantes,
+    diasSemLancamento: movimentacao.diasSemLancamento,
   };
 }
 
@@ -559,22 +673,19 @@ export interface ResultadoDiaBalanco {
 export function calcularDiaBalanco(
   periodo: PeriodoBalanco,
   dataDia: string,
-  registrosLMC: LMCRegistro[],
-  fechamentos: FechamentoCaixa[],
+  lancamentos: LancamentoDiarioBalancoMensal[],
   estoquesAtuaisInformados?: Record<string, number | null | undefined>
 ): ResultadoDiaBalanco {
   const iniciais = estoquesDoBalanco(periodo.balancoInicial);
-  const doDia = movimentacaoNoIntervalo(
+  const doDia = movimentacaoManualNoIntervalo(
     somarDiasIso(dataDia, -1),
     dataDia,
-    registrosLMC,
-    fechamentos
+    lancamentos
   );
-  const acumulado = movimentacaoNoIntervalo(
+  const acumulado = movimentacaoManualNoIntervalo(
     periodo.inicio,
     dataDia,
-    registrosLMC,
-    fechamentos
+    lancamentos
   );
 
   const linhas: LinhaDiaBalanco[] = COMBUSTIVEIS_CANONICOS.map((produto) => {

@@ -193,7 +193,7 @@ export function gerarImagemRelatorioDiarioBalanco(
   ctx.fillStyle = '#64748b';
   ctx.font = fonte('400', 25);
   ctx.fillText(
-    'Compras: entradas lançadas no LMC. Vendas: fechamentos (encerrantes, já sem aferição).',
+    'Compras e vendas: lançamento manual diário.',
     MARGEM,
     y + 52,
     LARGURA - MARGEM * 2

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BalancoMensal,
   FechamentoCaixa,
+  LancamentoDiarioBalancoMensal,
   LMCRegistro,
   Tanque,
 } from '../../types';
@@ -18,10 +19,13 @@ import {
   calcularDiaBalanco,
   calcularPeriodoBalanco,
   estoquesDoBalanco,
+  dataNoPeriodo,
   montarPeriodosBalanco,
   somarDiasIso,
   somarEstoqueTanques,
+  sugestaoAutomaticaDoDia,
   validarBalancoMensal,
+  validarLancamentoDiarioBalanco,
 } from './balancoMensalCalculos';
 import {
   gerarImagemRelatorioDiarioBalanco,
@@ -37,6 +41,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  Pencil,
   Plus,
   RefreshCw,
   Share2,
@@ -47,6 +52,10 @@ import {
 const repoBalancos = new PostoSubcollectionRepository<BalancoMensal>(
   'balancosMensais'
 );
+const repoLancamentos =
+  new PostoSubcollectionRepository<LancamentoDiarioBalancoMensal>(
+    'balancoLancamentosDiarios'
+  );
 
 interface BalancoMensalViewProps {
   tanques: Tanque[];
@@ -114,7 +123,9 @@ function classeDiferenca(linha: LinhaBalanco): string {
 
 type ConfirmacaoPendente =
   | { tipo: 'DESBLOQUEAR'; balanco: BalancoMensal }
-  | { tipo: 'EXCLUIR'; balanco: BalancoMensal };
+  | { tipo: 'EXCLUIR'; balanco: BalancoMensal }
+  | { tipo: 'EXCLUIR_LANCAMENTO'; lancamento: LancamentoDiarioBalancoMensal }
+  | { tipo: 'PREENCHER_AUTOMATICO' };
 
 export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
   tanques,
@@ -155,6 +166,16 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
   const [erroForm, setErroForm] = useState('');
   const [salvando, setSalvando] = useState(false);
 
+  const [lancamentos, setLancamentos] = useState<
+    LancamentoDiarioBalancoMensal[]
+  >([]);
+  const [lancData, setLancData] = useState('');
+  const [lancCompras, setLancCompras] = useState<Record<string, string>>({});
+  const [lancVendas, setLancVendas] = useState<Record<string, string>>({});
+  const [lancObservacoes, setLancObservacoes] = useState('');
+  const [erroLancamento, setErroLancamento] = useState('');
+  const [salvandoLancamento, setSalvandoLancamento] = useState(false);
+
   const [confirmacao, setConfirmacao] = useState<ConfirmacaoPendente | null>(null);
   const [processandoConfirmacao, setProcessandoConfirmacao] = useState(false);
 
@@ -186,6 +207,19 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
       }
     );
     return () => unsub();
+  }, [postoId]);
+
+  useEffect(() => {
+    const unsub = repoLancamentos.subscribe(
+      postoId,
+      (items) => setLancamentos(items),
+      () =>
+        exibirErro(
+          'Não foi possível carregar os lançamentos diários de compras/vendas.'
+        )
+    );
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postoId]);
 
   const periodos = useMemo(
@@ -240,11 +274,11 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
 
   const resultado = useMemo(() => {
     if (!periodo) return null;
-    return calcularPeriodoBalanco(periodo, registrosLMC, fechamentos, {
+    return calcularPeriodoBalanco(periodo, lancamentos, {
       estoquesAtuaisInformados,
       tanques,
     });
-  }, [periodo, registrosLMC, fechamentos, estoquesAtuaisInformados, tanques]);
+  }, [periodo, lancamentos, estoquesAtuaisInformados, tanques]);
 
   const resultadoDia = useMemo(() => {
     if (!periodo || !diaRelatorioEfetivo) return null;
@@ -259,17 +293,10 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
     return calcularDiaBalanco(
       periodo,
       diaRelatorioEfetivo,
-      registrosLMC,
-      fechamentos,
+      lancamentos,
       estoquesAtuais
     );
-  }, [
-    periodo,
-    diaRelatorioEfetivo,
-    registrosLMC,
-    fechamentos,
-    estoquesAtuaisInformados,
-  ]);
+  }, [periodo, diaRelatorioEfetivo, lancamentos, estoquesAtuaisInformados]);
 
   const abrirNovoBalanco = () => {
     const textos: Record<string, string> = {};
@@ -318,11 +345,147 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
       dadosNovos
     );
 
+
+  const lancamentosDoPeriodo = useMemo(() => {
+    if (!periodo) return [];
+    return lancamentos
+      .filter((l) => dataNoPeriodo(l.data, periodo.inicio, periodo.fim))
+      .sort((a, b) => b.data.localeCompare(a.data));
+  }, [lancamentos, periodo]);
+
+  const lancDataEfetiva = lancData || diaRelatorioEfetivo || hojeIso;
+
+  const preencherFormLancamento = (
+    lancamento: LancamentoDiarioBalancoMensal
+  ) => {
+    const compras: Record<string, string> = {};
+    const vendas: Record<string, string> = {};
+    COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+      const item = lancamento.itens.find((i) => i.produto === produto);
+      compras[produto] = numeroParaTexto(item?.comprasLitros ?? 0);
+      vendas[produto] = numeroParaTexto(item?.vendasLitros ?? 0);
+    });
+    setLancData(lancamento.data);
+    setLancCompras(compras);
+    setLancVendas(vendas);
+    setLancObservacoes(lancamento.observacoes || '');
+    setErroLancamento('');
+  };
+
+  const novoLancamento = () => {
+    const compras: Record<string, string> = {};
+    const vendas: Record<string, string> = {};
+    COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+      compras[produto] = '0';
+      vendas[produto] = '0';
+    });
+    setLancData(diaRelatorioEfetivo || hojeIso);
+    setLancCompras(compras);
+    setLancVendas(vendas);
+    setLancObservacoes('');
+    setErroLancamento('');
+  };
+
+  const aplicarSugestaoAutomatica = () => {
+    const sugestao = sugestaoAutomaticaDoDia(
+      lancDataEfetiva,
+      registrosLMC,
+      fechamentos
+    );
+    const compras: Record<string, string> = {};
+    const vendas: Record<string, string> = {};
+    COMBUSTIVEIS_CANONICOS.forEach((produto) => {
+      compras[produto] = numeroParaTexto(sugestao.comprasPorProduto[produto] ?? 0);
+      vendas[produto] = numeroParaTexto(sugestao.vendasPorProduto[produto] ?? 0);
+    });
+    setLancData(lancDataEfetiva);
+    setLancCompras(compras);
+    setLancVendas(vendas);
+    setErroLancamento('');
+    exibirSucesso(
+      'Valores automáticos preenchidos para conferir. Confira e toque em Salvar lançamento — nada foi salvo ainda.'
+    );
+  };
+
+  const salvarLancamento = async () => {
+    if (!periodo) return;
+    const itens = COMBUSTIVEIS_CANONICOS.map((produto) => ({
+      produto,
+      comprasLitros: parseNumeroTexto(lancCompras[produto] || '') as number,
+      vendasLitros: parseNumeroTexto(lancVendas[produto] || '') as number,
+    }));
+    const erros = validarLancamentoDiarioBalanco(
+      { data: lancDataEfetiva, itens },
+      periodo,
+      hojeIso
+    );
+    if (erros.length > 0) {
+      setErroLancamento(erros.join(' '));
+      return;
+    }
+    const existente = lancamentos.find((l) => l.data === lancDataEfetiva);
+    const agora = new Date().toISOString();
+    const lancamento: LancamentoDiarioBalancoMensal = {
+      id: existente?.id || `lancamento-${lancDataEfetiva}`,
+      postoId,
+      data: lancDataEfetiva,
+      itens,
+      responsavelNome: userProfile?.nome || undefined,
+      observacoes: lancObservacoes.trim() || undefined,
+      criadoEm: existente?.criadoEm || agora,
+      atualizadoEm: agora,
+    };
+    setSalvandoLancamento(true);
+    setErroLancamento('');
+    try {
+      await repoLancamentos.save(postoId, lancamento);
+      await auditar(
+        existente ? 'UPDATE' : 'CREATE',
+        lancamento.id,
+        existente
+          ? (existente as unknown as Record<string, unknown>)
+          : null,
+        lancamento as unknown as Record<string, unknown>
+      );
+      exibirSucesso(
+        `Compras e vendas de ${formatarDataBR(lancamento.data)} salvas no balanço.`
+      );
+      onReload?.();
+    } catch {
+      setErroLancamento(
+        'Não foi possível salvar o lançamento. Confira a conexão e tente de novo.'
+      );
+    } finally {
+      setSalvandoLancamento(false);
+    }
+  };
+
   const confirmarAcaoPendente = async () => {
     if (!confirmacao) return;
-    const { tipo, balanco } = confirmacao;
     setProcessandoConfirmacao(true);
     try {
+      if (confirmacao.tipo === 'PREENCHER_AUTOMATICO') {
+        setConfirmacao(null);
+        aplicarSugestaoAutomatica();
+        return;
+      }
+      if (confirmacao.tipo === 'EXCLUIR_LANCAMENTO') {
+        const { lancamento } = confirmacao;
+        await repoLancamentos.delete(postoId, lancamento.id);
+        await auditar(
+          'DELETE',
+          lancamento.id,
+          lancamento as unknown as Record<string, unknown>,
+          null
+        );
+        setConfirmacao(null);
+        exibirSucesso(
+          `Lançamento de ${formatarDataBR(lancamento.data)} excluído. O período foi recalculado.`
+        );
+        onReload?.();
+        return;
+      }
+      const { tipo, balanco } = confirmacao;
       if (tipo === 'DESBLOQUEAR') {
         // O desbloqueio em si fica registrado na auditoria, mesmo se a
         // pessoa desistir da correção depois.
@@ -588,9 +751,9 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
             Registre a data do balanço da empresa e o estoque medido nos
             tanques nesse dia, por combustível. Esse estoque inicial fica{' '}
             <strong>travado</strong> até o próximo balanço. A partir dele, o
-            app soma as compras (entradas lançadas no LMC) e as vendas
-            (fechamentos) e mostra a diferença para o estoque atual:
-            sobra ou falta, igual ao LMC.
+            você lança <strong>manualmente, todos os dias</strong>, as
+            compras e vendas de cada combustível, e o app mostra a
+            diferença para o estoque atual: sobra ou falta, igual ao LMC.
           </p>
           <button
             type="button"
@@ -643,10 +806,10 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               <span>
                 Compras e vendas contam <strong>depois de {formatarDataBR(periodo.inicio)}</strong>{' '}
                 até <strong>{formatarDataBR(periodo.fim)}</strong>, inclusive.
-                Compras vêm das <strong>entradas lançadas no LMC</strong> (não
-                há cadastro de compras separado: compra sem lançamento no LMC
-                não entra). Vendas vêm dos <strong>fechamentos</strong>{' '}
-                (encerrantes, já líquidos de aferição). Estoque esperado =
+                Compras e vendas são <strong>lançadas manualmente por
+                você, dia a dia</strong>, na seção abaixo — o app não puxa
+                automático do LMC nem dos fechamentos. Dia sem lançamento
+                entra como zero. Estoque esperado =
                 inicial + compras − vendas; diferença = estoque atual −
                 esperado.
               </span>
@@ -662,7 +825,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               <p className="text-[13px] sm:text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">
                 {formatarLitros(resultado.total.compras)}
               </p>
-              <p className="text-[10px] text-slate-400">entradas do LMC</p>
+              <p className="text-[10px] text-slate-400">lançamento manual</p>
             </div>
             <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
               <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wide">
@@ -671,7 +834,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               <p className="text-[13px] sm:text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">
                 {formatarLitros(resultado.total.vendas)}
               </p>
-              <p className="text-[10px] text-slate-400">fechamentos</p>
+              <p className="text-[10px] text-slate-400">lançamento manual</p>
             </div>
             <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
               <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wide">
@@ -928,15 +1091,227 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                   • {aviso}
                 </p>
               ))}
-              {resultado.diasSemLMC.length > 0 &&
-                resultado.diasSemLMC.length <= 31 && (
+              {resultado.diasSemLancamento.length > 0 &&
+                resultado.diasSemLancamento.length <= 31 && (
                   <p className="text-[11px] text-amber-800">
-                    Dias sem LMC:{' '}
-                    {resultado.diasSemLMC.map((d) => formatarDataBR(d)).join(', ')}
+                    Dias sem lançamento manual:{' '}
+                    {resultado.diasSemLancamento
+                      .map((d) => formatarDataBR(d))
+                      .join(', ')}
                   </p>
                 )}
             </div>
           )}
+
+          {/* Lançamento diário manual de compras e vendas */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 text-sm">
+                Compras e vendas do dia (manual)
+              </h3>
+              <button
+                type="button"
+                onClick={novoLancamento}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-lg transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Novo dia
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Lance <strong>todos os dias</strong> as compras e vendas de
+              cada combustível, em litros. É só isso que entra na conta do
+              balanço — nada é puxado automático. Salvar de novo no mesmo
+              dia corrige o lançamento daquele dia.
+            </p>
+
+            {erroLancamento && (
+              <div className="bg-red-50 border border-red-300 text-red-900 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{erroLancamento}</span>
+              </div>
+            )}
+
+            <label className="block">
+              <span className="text-[11px] font-bold text-slate-600">
+                Data do lançamento
+              </span>
+              <input
+                type="date"
+                value={lancDataEfetiva}
+                min={somarDiasIso(periodo.inicio, 1)}
+                max={periodo.fim}
+                onChange={(e) => {
+                  const data = e.target.value;
+                  const existente = lancamentos.find((l) => l.data === data);
+                  if (existente) {
+                    preencherFormLancamento(existente);
+                  } else {
+                    setLancData(data);
+                  }
+                }}
+                className="mt-1 block px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold text-slate-800"
+              />
+            </label>
+
+            <div className="space-y-2">
+              <div className="grid grid-cols-[1fr_5.5rem_5.5rem] sm:grid-cols-[1fr_8rem_8rem] gap-2 text-[10px] font-bold text-slate-500 uppercase tracking-wide px-1">
+                <span>Combustível</span>
+                <span className="text-right">Compras (L)</span>
+                <span className="text-right">Vendas (L)</span>
+              </div>
+              {COMBUSTIVEIS_CANONICOS.map((produto) => {
+                const cores = obterCoresCombustivel(produto);
+                return (
+                  <div
+                    key={produto}
+                    className="grid grid-cols-[1fr_5.5rem_5.5rem] sm:grid-cols-[1fr_8rem_8rem] gap-2 items-center"
+                  >
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-bold border w-fit ${cores.badge}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${cores.dot}`} />
+                      {produto}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={lancCompras[produto] ?? '0'}
+                      onChange={(e) =>
+                        setLancCompras((atual) => ({
+                          ...atual,
+                          [produto]: e.target.value,
+                        }))
+                      }
+                      className="w-full px-2.5 py-2.5 border border-slate-300 rounded-lg text-sm font-mono tabular-nums text-right"
+                      aria-label={`Compras de ${produto} em litros`}
+                    />
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={lancVendas[produto] ?? '0'}
+                      onChange={(e) =>
+                        setLancVendas((atual) => ({
+                          ...atual,
+                          [produto]: e.target.value,
+                        }))
+                      }
+                      className="w-full px-2.5 py-2.5 border border-slate-300 rounded-lg text-sm font-mono tabular-nums text-right"
+                      aria-label={`Vendas de ${produto} em litros`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <label className="block">
+              <span className="text-[11px] font-bold text-slate-600">
+                Observações (opcional)
+              </span>
+              <input
+                type="text"
+                value={lancObservacoes}
+                onChange={(e) => setLancObservacoes(e.target.value)}
+                className="mt-1 w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800"
+                placeholder="Ex.: compra NF 1234 chegou à tarde"
+              />
+            </label>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={salvarLancamento}
+                disabled={salvandoLancamento}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-3 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-semibold text-xs rounded-xl transition cursor-pointer"
+              >
+                {salvandoLancamento && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                Salvar lançamento do dia
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmacao({ tipo: 'PREENCHER_AUTOMATICO' })
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition cursor-pointer"
+              >
+                Preencher com automático (conferir)
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              O botão automático só preenche os campos com os valores do
+              LMC/fechamentos daquele dia para você conferir. Nada é salvo
+              nem entra na conta até você tocar em “Salvar lançamento”.
+            </p>
+
+            <div className="pt-1">
+              <h4 className="font-bold text-slate-800 text-xs mb-2">
+                Dias lançados neste período ({lancamentosDoPeriodo.length})
+              </h4>
+              {lancamentosDoPeriodo.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Nenhum dia lançado ainda neste período. Comece pelo dia
+                  seguinte ao balanço inicial.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                  {lancamentosDoPeriodo.map((lancamento) => {
+                    const totalCompras = lancamento.itens.reduce(
+                      (acc, i) => acc + (Number(i.comprasLitros) || 0),
+                      0
+                    );
+                    const totalVendas = lancamento.itens.reduce(
+                      (acc, i) => acc + (Number(i.vendasLitros) || 0),
+                      0
+                    );
+                    return (
+                      <div
+                        key={lancamento.id}
+                        className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900">
+                            {formatarDataBR(lancamento.data)}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            compras {formatarLitros(totalCompras)} · vendas{' '}
+                            {formatarLitros(totalVendas)}
+                            {lancamento.observacoes
+                              ? ` · ${lancamento.observacoes}`
+                              : ''}
+                          </p>
+                        </div>
+                        <div className="flex gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => preencherFormLancamento(lancamento)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-lg transition cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmacao({
+                                tipo: 'EXCLUIR_LANCAMENTO',
+                                lancamento,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-semibold text-[11px] rounded-lg transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
 
           {/* Relatório diário em imagem */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
@@ -1238,7 +1613,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
         </div>
       )}
 
-      {/* Modal: confirmação de desbloqueio / exclusão */}
+      {/* Modal: confirmações */}
       {confirmacao && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
@@ -1248,10 +1623,20 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                   <LockOpen className="w-5 h-5 text-amber-600" />
                   Desbloquear balanço de {formatarDataBR(confirmacao.balanco.data)}?
                 </>
-              ) : (
+              ) : confirmacao.tipo === 'EXCLUIR' ? (
                 <>
                   <Trash2 className="w-5 h-5 text-red-600" />
                   Excluir balanço de {formatarDataBR(confirmacao.balanco.data)}?
+                </>
+              ) : confirmacao.tipo === 'EXCLUIR_LANCAMENTO' ? (
+                <>
+                  <Trash2 className="w-5 h-5 text-red-600" />
+                  Excluir lançamento de {formatarDataBR(confirmacao.lancamento.data)}?
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-5 h-5 text-teal-700" />
+                  Preencher com os valores automáticos?
                 </>
               )}
             </h3>
@@ -1263,12 +1648,25 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                   a conta do período. O desbloqueio e a correção ficam
                   registrados na auditoria com seu nome.
                 </>
-              ) : (
+              ) : confirmacao.tipo === 'EXCLUIR' ? (
                 <>
                   Excluir apaga essa medição e junta os períodos vizinhos: a
                   conta passa a ir do balanço anterior até o seguinte (ou até
                   hoje). A exclusão fica registrada na auditoria. Não dá para
                   desfazer pela tela.
+                </>
+              ) : confirmacao.tipo === 'EXCLUIR_LANCAMENTO' ? (
+                <>
+                  As compras e vendas manuais desse dia saem da conta do
+                  balanço e o período é recalculado. A exclusão fica
+                  registrada na auditoria.
+                </>
+              ) : (
+                <>
+                  Isso troca os valores que estão nos campos de compras e
+                  vendas pelos valores automáticos do LMC/fechamentos desse
+                  dia, só para você conferir. Nada é salvo: o lançamento
+                  manual só muda quando você tocar em “Salvar lançamento”.
                 </>
               )}
             </p>
@@ -1288,6 +1686,8 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-3 disabled:opacity-50 text-white font-semibold text-xs rounded-xl transition cursor-pointer ${
                   confirmacao.tipo === 'DESBLOQUEAR'
                     ? 'bg-amber-600 hover:bg-amber-700'
+                    : confirmacao.tipo === 'PREENCHER_AUTOMATICO'
+                    ? 'bg-teal-700 hover:bg-teal-800'
                     : 'bg-red-600 hover:bg-red-700'
                 }`}
               >
@@ -1296,6 +1696,8 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
                 )}
                 {confirmacao.tipo === 'DESBLOQUEAR'
                   ? 'Sim, desbloquear'
+                  : confirmacao.tipo === 'PREENCHER_AUTOMATICO'
+                  ? 'Sim, preencher'
                   : 'Sim, excluir'}
               </button>
             </div>
