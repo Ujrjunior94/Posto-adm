@@ -14,7 +14,7 @@ import {
   formatarMoeda,
 } from '../../utils/calculations';
 import { exportarRateioTurnoPDF } from '../../utils/pdfGenerator';
-import { ehTurnoHorista, resumirSobrasFaltasPorColaborador } from './rateioResumo';
+import { dataDaEscalaParaRateio, ehTurnoHorista, resumirSobrasFaltasPorColaborador, turnoDaEscalaCorresponde } from './rateioResumo';
 import {
   DollarSign,
   Users,
@@ -163,29 +163,21 @@ export const SobrasFaltasView: React.FC<SobrasFaltasViewProps> = ({
   // Sincroniza integrantes com a ESCALA do dia e turno selecionados (apenas se não estiver editando um rateio salvo)
   useEffect(() => {
     if (editandoRateioId) return;
-    const isTurno1 = turnoSelecionado.includes('Turno 1') || turnoSelecionado.includes('Manhã');
-    const isTurno2 = turnoSelecionado.includes('Turno 2') || turnoSelecionado.includes('Tarde');
-    const isTurno3 = turnoSelecionado.includes('Turno 3') || turnoSelecionado.includes('Noite');
-    const matchTurnoStr = (t?: string) => {
-      const val = (t || '').toLowerCase();
-      // Horista não entra no rateio de sobras e faltas.
-      if (ehTurnoHorista(val)) return false;
-      if (isTurno1) return val.includes('manhã') || val.includes('manha') || val.includes('06h') || val.includes('turno 1') || val.includes('1t') || val === 't1';
-      if (isTurno2) return val.includes('tarde') || ((val.includes('13h') || val.includes('14h')) && !val.includes('06h')) || val.includes('turno 2') || val.includes('2t') || val === 't2';
-      if (isTurno3) return val.includes('noite') || (val.includes('22h') && !val.includes('13h') && !val.includes('14h')) || val.includes('00h') || val.includes('turno 3') || val.includes('3t') || val === 't3';
-      return val === turnoSelecionado.toLowerCase();
-    };
+    // Casa pelo nome do turno: o T3 antigo (22h - 06h) não pode entrar no T1 pelo "06h" da saída.
+    const matchTurnoStr = (t?: string) => turnoDaEscalaCorresponde(turnoSelecionado, t);
+    // Parte 2 do T3 é a madrugada do T3 da noite anterior: busca a escala do dia anterior.
+    const dataEscala = dataDaEscalaParaRateio(dataSelecionada, turnoSelecionado);
 
     // Quem está de horista neste dia fica fora do rateio, mesmo com sobreposição de horário.
     const idsHoristasDoDia = new Set(
       escalas
-        .filter((e) => e.data === dataSelecionada && ehTurnoHorista(e.turno))
+        .filter((e) => e.data === dataEscala && ehTurnoHorista(e.turno))
         .map((e) => e.funcionarioId)
     );
 
     // 1. Procura escalas deste dia e turno
     const escalasTurno = escalas.filter(
-      (e) => e.data === dataSelecionada && matchTurnoStr(e.turno) && !idsHoristasDoDia.has(e.funcionarioId)
+      (e) => e.data === dataEscala && matchTurnoStr(e.turno) && !idsHoristasDoDia.has(e.funcionarioId)
     );
 
     if (escalasTurno.length > 0) {

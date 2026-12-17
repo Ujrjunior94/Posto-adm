@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ehTurnoHorista, resumirSobrasFaltasPorColaborador } from '../src/features/sobras-faltas/rateioResumo';
+import { dataDaEscalaParaRateio, ehTurnoHorista, resumirSobrasFaltasPorColaborador, turnoDaEscalaCorresponde } from '../src/features/sobras-faltas/rateioResumo';
 import type { RateioTurno } from '../src/types';
 
 let passou = 0;
@@ -52,4 +52,23 @@ teste('dívida pendente desconta o já pago', () => {
   assert.equal(resumo[0].dividaPendente, 25);
 });
 
-console.log(`\n${passou}/4 testes do rateio passaram`);
+
+teste('T1 nao puxa T3 antigo pelo 06h da saida (caso real 04/12)', () => {
+  assert.equal(turnoDaEscalaCorresponde('Turno 1 - Manhã (06h - 15h24)', 'Turno 3 - Noite (22h - 06h)'), false);
+  assert.equal(turnoDaEscalaCorresponde('Turno 1 - Manhã (06h - 15h24)', 'Turno 1 - Manhã (06h - 14h)'), true);
+  assert.equal(turnoDaEscalaCorresponde('Turno 2 - Tarde (13h - 22h24)', 'Turno 3 - Noite (22h - 06h)'), false);
+});
+
+teste('T3 parte 2 busca escala do dia anterior (caso real 08/12)', () => {
+  assert.equal(dataDaEscalaParaRateio('2026-12-08', 'Turno 3 - Parte 2 (00h - 07h24)'), '2026-12-07');
+  assert.equal(dataDaEscalaParaRateio('2026-12-08', 'Turno 3 - Parte 1 (22h - 00h)'), '2026-12-08');
+  assert.equal(dataDaEscalaParaRateio('2026-12-01', 'Turno 3 - Parte 2 (00h - 07h24)'), '2026-11-30');
+});
+
+teste('horario novo e horista continuam certos', () => {
+  assert.equal(turnoDaEscalaCorresponde('Turno 3 - Parte 2 (00h - 07h24)', 'Turno 3 - Noite (22h - 07h24)'), true);
+  assert.equal(turnoDaEscalaCorresponde('Turno 1 - Manhã (06h - 15h24)', 'Turno Horista (09h - 18h24)'), false);
+  assert.equal(dataDaEscalaParaRateio('2026-12-16', 'Turno 1 - Manhã (06h - 15h24)'), '2026-12-16');
+});
+
+console.log(`\n${passou}/7 testes do rateio passaram`);
