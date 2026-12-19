@@ -726,7 +726,7 @@ export const LMCView: React.FC<LMCViewProps> = ({
               <Filter className="w-4 h-4 text-blue-600" />
               <span>
                 Balanço da {quinzenaSelecionada === 'Q1' ? '1ª Quinzena (01 a 15)' : '2ª Quinzena (16 ao fim)'} de{' '}
-                {new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(mesSelecionado + '-01'))}
+                {new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(mesSelecionado + '-01T12:00:00'))}
               </span>
             </h2>
             <span className="text-xs text-slate-500">
@@ -834,7 +834,7 @@ export const LMCView: React.FC<LMCViewProps> = ({
               <FileText className="w-4 h-4 text-blue-600" />
               <span>
                 Balanço Mensal Consolidado —{' '}
-                {new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(mesSelecionado + '-01'))}
+                {new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(mesSelecionado + '-01T12:00:00'))}
               </span>
             </h2>
           </div>
