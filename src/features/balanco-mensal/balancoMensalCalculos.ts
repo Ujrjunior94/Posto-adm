@@ -77,8 +77,66 @@ function arredondar2(valor: number): number {
 }
 
 function numero(valor: unknown): number {
+  if (typeof valor === 'string') {
+    const parsed = parseNumeroTextoBalanco(valor);
+    return parsed === null ? 0 : parsed;
+  }
   const n = Number(valor);
   return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Lê número digitado em pt-BR: "12345,67", "12.345,67", "12345.67" e
+ * também o total AGRUPADO com ponto de milhar sem vírgula — "51.899"
+ * são cinquenta e um mil litros, não 51,899. Ponto seguido de
+ * exatamente 3 dígitos (e nada depois) é separador de milhar; ponto
+ * com 1–2 dígitos depois é decimal. Vazio/inválido = null.
+ */
+export function parseNumeroTextoBalanco(texto: string): number | null {
+  const limpo = (texto || '').trim().replace(/\s/g, '');
+  if (!limpo) return null;
+  let normalizado: string;
+  if (limpo.includes(',')) {
+    normalizado = limpo.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(limpo)) {
+    // Só pontos de milhar: 51.899 / 1.234.567
+    normalizado = limpo.replace(/\./g, '');
+  } else {
+    normalizado = limpo;
+  }
+  const valor = Number(normalizado);
+  return Number.isFinite(valor) ? valor : null;
+}
+
+/**
+ * Normaliza a data de um lançamento/balanço para YYYY-MM-DD, aceitando
+ * ISO com hora ("2026-12-17T12:00:00Z") e formato brasileiro
+ * ("17/12/2026"). Sem isso, um lançamento gravado nesses formatos
+ * caía fora da comparação de strings do período e sumia da soma.
+ * Data irreconhecível volta como veio (aparada).
+ */
+export function normalizarDataIsoBalanco(data: string): string {
+  const limpa = (data || '').trim();
+  const iso = limpa.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (iso) return iso[1];
+  const br = limpa.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return limpa;
+}
+
+/** Itens de um lançamento como lista, mesmo se gravados como objeto. */
+function itensDoLancamento(
+  lancamento: LancamentoDiarioBalancoMensal
+): LancamentoDiarioBalancoMensal['itens'] {
+  const itens = lancamento?.itens as unknown;
+  if (Array.isArray(itens)) return itens;
+  if (itens && typeof itens === 'object') {
+    return Object.values(itens as Record<string, unknown>).filter(
+      (item): item is LancamentoDiarioBalancoMensal['itens'][number] =>
+        Boolean(item) && typeof item === 'object'
+    );
+  }
+  return [];
 }
 
 /** Data válida no formato YYYY-MM-DD (e que existe no calendário). */
@@ -124,7 +182,12 @@ export function dataNoPeriodo(
   inicioExclusivo: string,
   fimInclusivo: string
 ): boolean {
-  return Boolean(data) && data > inicioExclusivo && data <= fimInclusivo;
+  const normalizada = normalizarDataIsoBalanco(data);
+  return (
+    Boolean(normalizada) &&
+    normalizada > normalizarDataIsoBalanco(inicioExclusivo) &&
+    normalizada <= normalizarDataIsoBalanco(fimInclusivo)
+  );
 }
 
 /** Estoques de um balanço indexados pelo combustível canônico. */
@@ -444,11 +507,14 @@ export function movimentacaoManualNoIntervalo(
     vendasPorProduto[produto] = 0;
   });
   const foraCanonicos = new Set<string>();
+  // TODOS os lançamentos do intervalo entram na soma, um a um —
+  // inclusive mais de um lançamento na mesma data (vendas agrupadas
+  // em partes) e fora de ordem. Nada é sobrescrito pelo último dia.
   const doPeriodo = (lancamentos || []).filter((lancamento) =>
     dataNoPeriodo(lancamento.data, inicioExclusivo, fimInclusivo)
   );
   doPeriodo.forEach((lancamento) => {
-    (lancamento.itens || []).forEach((item) => {
+    itensDoLancamento(lancamento).forEach((item) => {
       // Item antigo de S500: preservado no registro, fora da conta.
       if (ehDieselS500(item.produto)) return;
       const produto = normalizarCombustivelBalanco(item.produto);
@@ -466,7 +532,9 @@ export function movimentacaoManualNoIntervalo(
       );
     });
   });
-  const datasLancadas = new Set(doPeriodo.map((l) => l.data));
+  const datasLancadas = new Set(
+    doPeriodo.map((l) => normalizarDataIsoBalanco(l.data))
+  );
   const diasSemLancamento = listarDatasDoPeriodo(
     inicioExclusivo,
     fimInclusivo
@@ -828,7 +896,9 @@ export function proximoDiaLancamentoBalanco(
 export function itensPreservadosLancamentoBalanco(
   existente: LancamentoDiarioBalancoMensal | null | undefined
 ): LancamentoDiarioBalancoMensal['itens'] {
-  return (existente?.itens || []).filter(
+  return itensDoLancamento(
+    existente as LancamentoDiarioBalancoMensal
+  ).filter(
     (item) => !ehCombustivelCanonico(normalizarCombustivelBalanco(item.produto))
   );
 }

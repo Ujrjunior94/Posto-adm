@@ -15,6 +15,8 @@ import {
   itensPreservadosLancamentoBalanco,
   montarPeriodosBalanco,
   normalizarCombustivelBalanco,
+  normalizarDataIsoBalanco,
+  parseNumeroTextoBalanco,
   proximoDiaLancamentoBalanco,
   somarEstoqueTanques,
   sugestaoAutomaticaDoDia,
@@ -474,6 +476,84 @@ runTest('Salvar lançamento: próximo dia dentro do período, sem passar de hoje
     proximoDiaLancamentoBalanco('2026-12-16', periodoAberto, '2026-12-17'),
     '2026-12-17'
   );
+});
+
+runTest('Vendas agrupadas: soma TODOS os dias do período, não só o último', () => {
+  // Caso relatado pelo Junior em 19/12/2026: vendas agrupadas dia a
+  // dia e o cálculo parecia pegar só o último dia lançado.
+  const inicial = balanco('b1', '2026-11-27', estoquesBase);
+  const [periodo] = montarPeriodosBalanco([inicial], '2026-12-19');
+  const dias: [string, number, number][] = [
+    // data, vendas GC, compras GC
+    ['2026-11-28', 3066, 10000],
+    ['2026-11-29', 2159, 0],
+    ['2026-11-30', 2816, 0],
+    ['2026-12-01', 2499, 3000],
+    ['2026-12-16', 3206, 0],
+    ['2026-12-17', 3000, 0],
+    ['2026-12-18', 3100, 5000],
+  ];
+  // Fora de ordem de propósito: a soma não pode depender da ordem.
+  const lancamentos = [...dias].reverse().map(([data, vendas, compras]) =>
+    lancamento(data, [
+      { produto: 'Gasolina Comum', compras, vendas },
+      { produto: 'Etanol', compras: 0, vendas: 100 },
+    ])
+  );
+  const resultado = calcularPeriodoBalanco(periodo, lancamentos);
+  const gc = resultado.linhas.find((l) => l.produto === 'Gasolina Comum')!;
+  // À mão: vendas 3066+2159+2816+2499+3206+3000+3100 = 19846
+  // (só o último dia seriam 3100); compras 10000+3000+5000 = 18000.
+  assert.equal(gc.vendas, 19846);
+  assert.equal(gc.compras, 18000);
+  assert.equal(gc.estoqueEsperado, 10000 + 18000 - 19846);
+  const etanol = resultado.linhas.find((l) => l.produto === 'Etanol')!;
+  assert.equal(etanol.vendas, 700); // 7 dias × 100, não só o último
+  assert.equal(resultado.total.vendas, 19846 + 700);
+});
+
+runTest('Agrupado em partes na mesma data e data em outro formato somam', () => {
+  const inicial = balanco('b1', '2026-12-10', estoquesBase);
+  const [periodo] = montarPeriodosBalanco([inicial], '2026-12-19');
+  const parte1 = lancamento('2026-12-18', [
+    { produto: 'Gasolina Comum', compras: 0, vendas: 2000 },
+  ]);
+  const parte2 = {
+    ...lancamento('18/12/2026', [
+      { produto: 'Gasolina Comum', compras: 0, vendas: 1100 },
+    ]),
+    id: 'lancamento-2026-12-18-parte2',
+  };
+  const diaAnterior = lancamento('2026-12-17T12:00:00Z', [
+    { produto: 'Gasolina Comum', compras: 0, vendas: 3000 },
+  ]);
+  const resultado = calcularPeriodoBalanco(periodo, [
+    parte1,
+    parte2,
+    diaAnterior,
+  ]);
+  const gc = resultado.linhas.find((l) => l.produto === 'Gasolina Comum')!;
+  assert.equal(gc.vendas, 6100); // 2000 + 1100 + 3000
+  assert.equal(normalizarDataIsoBalanco('18/12/2026'), '2026-12-18');
+  assert.equal(
+    normalizarDataIsoBalanco('2026-12-17T12:00:00Z'),
+    '2026-12-17'
+  );
+  // 17 e 18/12 lançados: não aparecem como dias sem lançamento.
+  assert.equal(resultado.diasSemLancamento.includes('2026-12-17'), false);
+  assert.equal(resultado.diasSemLancamento.includes('2026-12-18'), false);
+});
+
+runTest('Total agrupado com ponto de milhar não vira decimal', () => {
+  assert.equal(parseNumeroTextoBalanco('51.899'), 51899);
+  assert.equal(parseNumeroTextoBalanco('117.869'), 117869);
+  assert.equal(parseNumeroTextoBalanco('1.234.567'), 1234567);
+  assert.equal(parseNumeroTextoBalanco('12.345,67'), 12345.67);
+  assert.equal(parseNumeroTextoBalanco('12345,67'), 12345.67);
+  assert.equal(parseNumeroTextoBalanco('12345.67'), 12345.67);
+  assert.equal(parseNumeroTextoBalanco('3,5'), 3.5);
+  assert.equal(parseNumeroTextoBalanco(''), null);
+  assert.equal(parseNumeroTextoBalanco('abc'), null);
 });
 
 console.log(`\n${aprovados}/${total} testes aprovados`);

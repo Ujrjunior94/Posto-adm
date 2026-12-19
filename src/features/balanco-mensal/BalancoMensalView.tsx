@@ -24,6 +24,8 @@ import {
   itensPreservadosLancamentoBalanco,
   montarPeriodosBalanco,
   normalizarCombustivelBalanco,
+  normalizarDataIsoBalanco,
+  parseNumeroTextoBalanco,
   proximoDiaLancamentoBalanco,
   somarDiasIso,
   somarEstoqueTanques,
@@ -78,16 +80,11 @@ function hojeLocalIso(): string {
   return `${agora.getFullYear()}-${mm}-${dd}`;
 }
 
-/** Aceita "12345,67", "12.345,67" ou "12345.67"; vazio/inválido = null. */
-function parseNumeroTexto(texto: string): number | null {
-  const limpo = (texto || '').trim();
-  if (!limpo) return null;
-  const normalizado = limpo.includes(',')
-    ? limpo.replace(/\./g, '').replace(',', '.')
-    : limpo;
-  const valor = Number(normalizado);
-  return Number.isFinite(valor) ? valor : null;
-}
+/**
+ * Aceita "12345,67", "12.345,67", "12345.67" e total agrupado com
+ * ponto de milhar ("51.899" = 51899 litros); vazio/inválido = null.
+ */
+const parseNumeroTexto = parseNumeroTextoBalanco;
 
 function numeroParaTexto(valor: number | null | undefined): string {
   if (valor === null || valor === undefined || !Number.isFinite(valor)) return '';
@@ -354,7 +351,11 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
     if (!periodo) return [];
     return lancamentos
       .filter((l) => dataNoPeriodo(l.data, periodo.inicio, periodo.fim))
-      .sort((a, b) => b.data.localeCompare(a.data));
+      .sort((a, b) =>
+        normalizarDataIsoBalanco(b.data).localeCompare(
+          normalizarDataIsoBalanco(a.data)
+        )
+      );
   }, [lancamentos, periodo]);
 
   const lancDataEfetiva = lancData || diaRelatorioEfetivo || hojeIso;
@@ -605,11 +606,24 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
       );
       setFormAberto(false);
       setEditando(null);
-      setPeriodoIdSelecionado(balanco.id);
+      if (editando) {
+        setPeriodoIdSelecionado(balanco.id);
+      } else {
+        // Ao registrar um balanço novo, mostrar o período que acabou
+        // de FECHAR (com todas as compras/vendas agrupadas somadas),
+        // e não pular direto para o período novo em aberto — que só
+        // tem o último dia e passa a impressão de cálculo errado.
+        // O período novo continua no seletor, para lançar os próximos
+        // dias.
+        const periodoQueFechou = [...periodos]
+          .filter((p) => p.inicio < balanco.data)
+          .sort((a, b) => b.inicio.localeCompare(a.inicio))[0];
+        setPeriodoIdSelecionado(periodoQueFechou?.id || balanco.id);
+      }
       exibirSucesso(
         editando
           ? `Balanço de ${formatarDataBR(balanco.data)} corrigido e travado de novo.`
-          : `Balanço de ${formatarDataBR(balanco.data)} salvo. O período anterior foi fechado e um novo período começou nessa data.`
+          : `Balanço de ${formatarDataBR(balanco.data)} salvo. O período anterior foi fechado com todas as compras e vendas somadas — é ele que está na tela. Um novo período começou nessa data e está no seletor de período.`
       );
       onReload?.();
     } catch {
@@ -869,7 +883,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               <p className="text-[13px] sm:text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">
                 {formatarLitros(resultado.total.compras)}
               </p>
-              <p className="text-[10px] text-slate-400">lançamento manual</p>
+              <p className="text-[10px] text-slate-400">soma de {lancamentosDoPeriodo.length} dia(s) lançado(s)</p>
             </div>
             <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
               <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wide">
@@ -878,7 +892,7 @@ export const BalancoMensalView: React.FC<BalancoMensalViewProps> = ({
               <p className="text-[13px] sm:text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">
                 {formatarLitros(resultado.total.vendas)}
               </p>
-              <p className="text-[10px] text-slate-400">lançamento manual</p>
+              <p className="text-[10px] text-slate-400">soma de {lancamentosDoPeriodo.length} dia(s) lançado(s)</p>
             </div>
             <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
               <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wide">
